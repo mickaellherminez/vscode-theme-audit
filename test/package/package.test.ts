@@ -11,7 +11,7 @@ interface PackResult { size: number; unpackedSize: number; files: { path: string
 
 /**
  * The largest package accepted, compressed and unpacked, in bytes. Raised from 120,000 and 500,000 for the maintainer
- * review of 0.2.2: its modules, the details of the results and their documentation add about 27 kB to the 101 kB of 0.2.1.
+ * review of 0.2.2: its modules, the details of the results and their documentation add about 30 kB to the 101 kB of 0.2.1.
  */
 const MAX_SIZE = 140_000;
 const MAX_UNPACKED_SIZE = 580_000;

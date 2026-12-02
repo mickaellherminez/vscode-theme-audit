@@ -7,8 +7,8 @@ import { DISTINCT_PAIRS, distinctionArea } from './audit.ts';
 import type { Check, Distinction } from './audit.ts';
 import type { Area, AuditDetails, CheckDetails, DistinctionDetails, Minimum, TracedColor } from './details.ts';
 import { formatMeasure, pairCounts, wouldFail } from './presentation.ts';
-import { asked, code, count, describe, keyOrigin, list, meanings, minimums, owner, prose, reference, root, shown } from './provenance.ts';
-import type { Root } from './provenance.ts';
+import { asked, code, count, describe, keyOrigin, levers, list, meanings, minimums, owner, prose, reference, root, shown } from './provenance.ts';
+import type { Levers, Root } from './provenance.ts';
 import type { ThemeReport } from './report.ts';
 import { VIEWS } from './simulation.ts';
 import type { View } from './simulation.ts';
@@ -23,7 +23,7 @@ const VIEW_LIST = Object.keys(VIEWS) as View[];
 export interface ObservedTheme {
   theme: ThemeReport;
   audit: AuditDetails;
-  /** The files of the theme, for the sources of its colors. */
+  /** The names of the files of the theme, each different, for the sources of its colors. */
   files: readonly string[];
   strict: boolean;
   /** The CIEDE2000 minimum applied, and the one of the audit. */
@@ -47,12 +47,22 @@ const measuredAs = (observed: readonly Observed[], measure: 'contrast' | 'differ
 const isBelow = ({ check }: Observed) => check.status === 'fail' && check.value !== null && check.ignored === undefined;
 const isIgnored = ({ check }: Observed, strict: boolean) => check.ignored !== undefined && wouldFail(check, strict);
 
-/** At or above the minimum, below it, ignored, and without a color: four groups that add up. */
-function contrastCounts(measured: readonly Observed[], strict: boolean) {
-  const ignored = measured.filter((entry) => isIgnored(entry, strict)).length;
-  const reached = measured.filter(({ check }) => check.status === 'pass').length;
-  const below = measured.filter(isBelow).length;
-  return { total: measured.length, reached, below, ignored, missing: measured.length - reached - below - ignored };
+/**
+ * The checks of a ratio or of a difference. Measured or not depends on their value only, whatever their status and the
+ * exceptions: `measured` is `reached`, `below` and `ignored`, and the others were not measured, ignored or not. An
+ * exception for a check that reaches its minimum changes nothing.
+ */
+function measureCounts(checks: readonly Observed[], strict: boolean) {
+  const counts = { total: checks.length, measured: 0, reached: 0, below: 0, ignored: 0, notMeasured: 0, ignoredNotMeasured: 0 };
+  for (const entry of checks) {
+    const ignored = isIgnored(entry, strict);
+    if (entry.check.value === null) counts[ignored ? 'ignoredNotMeasured' : 'notMeasured']++;
+    else {
+      counts.measured++;
+      counts[entry.check.status === 'pass' ? 'reached' : ignored ? 'ignored' : 'below']++;
+    }
+  }
+  return counts;
 }
 
 // ----- At a glance
@@ -61,34 +71,38 @@ export function* atAGlance(observed: ObservedTheme): Generator<string> {
   const { theme, strict, minimum } = observed;
   const checks = observedChecks(observed);
   const { distinctions = [], achromatopsia = [] } = theme;
-  const noColor = strict ? 'with a color that the theme does not set' : 'with a color not resolved within the scope of the audit';
+  const noColor = strict ? 'not measured: the theme does not set a color' : 'not measured: a color is not resolved within the scope of the audit';
   const row = (name: string, total: number, parts: [number, string][]) => `| ${name} | ${String(total)} | ${parts.filter(([n], i) => n > 0 || i < 2).map(([n, what]) => `${String(n)} ${what}`).join('<br>')} |`;
   yield '| Kind of result | Total | Of which |';
   yield '| --- | ---: | --- |';
-  const contrast = contrastCounts(measuredAs(checks, 'contrast'), strict);
-  yield row('Contrast ratios', contrast.total, [[contrast.reached, 'at or above the applied minimum'], [contrast.below, 'below it'], [contrast.ignored, 'ignored by the configuration'], [contrast.missing, noColor]]);
-  const difference = contrastCounts(measuredAs(checks, 'difference'), strict);
-  if (difference.total > 0) yield row('Color differences asked by strict mode', difference.total, [[difference.reached, 'at or above the applied minimum'], [difference.below, 'below it'], [difference.ignored, 'ignored by the configuration']]);
+  const measures = ({ reached, below, ignored, notMeasured, ignoredNotMeasured }: ReturnType<typeof measureCounts>): [number, string][] => [
+    [reached, 'at or above the applied minimum'], [below, 'below it'], [ignored, 'below it, ignored by the configuration'], [notMeasured, noColor],
+    [ignoredNotMeasured, 'not measured, and ignored by the configuration'],
+  ];
+  const contrast = measureCounts(measuredAs(checks, 'contrast'), strict);
+  yield row('Contrast ratios', contrast.total, measures(contrast));
+  const difference = measureCounts(measuredAs(checks, 'difference'), strict);
+  if (difference.total > 0) yield row('Color differences (strict mode)', difference.total, measures(difference));
   const styles = checks.filter(({ details }) => details.measure === 'style');
   const given = styles.filter(({ check }) => check.status === 'pass').length;
   const ignoredStyles = styles.filter((entry) => isIgnored(entry, strict)).length;
-  yield row(strict ? 'Styles asked by strict mode' : 'Styles, for information', styles.length, [[given, 'given by the theme'], [styles.length - given - ignoredStyles, 'not given'], [ignoredStyles, 'ignored by the configuration']]);
+  yield row(strict ? 'Styles (strict mode)' : 'Styles (information)', styles.length, [[given, 'set by the theme'], [styles.length - given - ignoredStyles, 'not set'], [ignoredStyles, 'ignored by the configuration']]);
   const presence = checks.filter(({ details }) => details.measure === 'presence');
   const ignoredPresence = presence.filter((entry) => isIgnored(entry, strict)).length;
-  if (presence.length > 0) yield `| Keys and rules that must be there | ${String(presence.length)} | ${String(presence.length - ignoredPresence)} not set by the theme${ignoredPresence > 0 ? `<br>${String(ignoredPresence)} ignored by the configuration` : ''}<br>(only the missing ones are listed) |`;
+  if (presence.length > 0) yield `| Required keys and rules (strict mode) | ${String(presence.length)} | ${String(presence.length - ignoredPresence)} not set by the theme${ignoredPresence > 0 ? `<br>${String(ignoredPresence)} ignored by the configuration` : ''}<br>(only the missing ones are listed) |`;
   const pairs = pairCounts(distinctions, DISTINCT_PAIRS.length);
-  yield row('Pairs of colors to tell apart', pairs.pairs, [[pairs.distinct, `at or above ${String(minimum)} in every vision`], [pairs.confused, 'below it in at least one'], [pairs.ignored, 'ignored by the configuration'], [pairs.notMeasured, 'not measured, because a color is missing']]);
-  if (pairs.results > 0) yield row('Pair × vision results', pairs.results, [[pairs.results - pairs.under - pairs.ignoredResults, `at or above ${String(minimum)}`], [pairs.under, 'below it'], [pairs.ignoredResults, 'ignored by the configuration']]);
+  yield row('Color pairs', pairs.pairs, [[pairs.distinct, `at or above ${String(minimum)} in every vision`], [pairs.confused, 'below it in at least one'], [pairs.ignored, 'below it, ignored by the configuration'], [pairs.notMeasured, 'not measured, because a color is missing']]);
+  if (pairs.results > 0) yield row('Pair × vision results', pairs.results, [[pairs.results - pairs.under - pairs.ignoredResults, `at or above ${String(minimum)}`], [pairs.under, 'below it'], [pairs.ignoredResults, 'below it, ignored by the configuration']]);
   const without = achromatopsia.filter((pair) => pair.deltaE2000 < minimum).length;
-  if (achromatopsia.length > 0) yield row('Syntax pairs without any color, for information', achromatopsia.length, [[achromatopsia.length - without, `at or above ${String(minimum)}`], [without, 'below it']]);
+  if (achromatopsia.length > 0) yield row('Syntax pairs under simulated achromatopsia (information)', achromatopsia.length, [[achromatopsia.length - without, `at or above ${String(minimum)}`], [without, 'below it']]);
   yield '';
   yield 'Contrast ratios by area:';
   yield '';
-  yield `| Area | At or above | Below | Ignored | ${strict ? 'Not set' : 'Not resolved'} |`;
+  yield '| Area | At or above | Below | Below, ignored | Not measured |';
   yield '| --- | ---: | ---: | ---: | ---: |';
   for (const [area, name] of Object.entries(AREAS)) {
-    const { total, reached, below, ignored, missing } = contrastCounts(measuredAs(checks, 'contrast').filter(({ details }) => details.area === area), strict);
-    if (total > 0) yield `| ${name} | ${String(reached)} | ${String(below)} | ${String(ignored)} | ${String(missing)} |`;
+    const { total, measured, reached, below, ignored } = measureCounts(measuredAs(checks, 'contrast').filter(({ details }) => details.area === area), strict);
+    if (total > 0) yield `| ${name} | ${String(reached)} | ${String(below)} | ${String(ignored)} | ${String(total - measured)} |`;
   }
 }
 
@@ -96,12 +110,12 @@ export function* atAGlance(observed: ObservedTheme): Generator<string> {
 
 /** Measures that everyone looks at, by the keys that they ask for: given only when they reach their minimum. */
 const MAIN_MEASURES: readonly [string, string, string][] = [
-  ['The text of the editor', 'editor.foreground', 'editor.background'], ['The text of the terminal', 'terminal.foreground', 'terminal.background'],
-  ['The line numbers', 'editorLineNumber.foreground', 'editor.background'], ['The cursor', 'editorCursor.foreground', 'editor.background'],
-  ['The focus indicator', 'focusBorder', 'editor.background'],
+  ['Editor text', 'editor.foreground', 'editor.background'], ['Terminal text', 'terminal.foreground', 'terminal.background'],
+  ['Line numbers', 'editorLineNumber.foreground', 'editor.background'], ['Cursor', 'editorCursor.foreground', 'editor.background'],
+  ['Focus indicator', 'focusBorder', 'editor.background'],
 ];
 const PAIR_GROUPS: Partial<Record<Area, string>> = {
-  syntax: 'syntax colors', editor: 'errors, warnings, infos and changes in the gutter', testing: 'passed and failed tests', git: 'lines of the Git graph',
+  syntax: 'Syntax color distinctions', editor: 'Diagnostic indicators and gutter changes', testing: 'Passed and failed tests', git: 'Git graph lines',
 };
 
 export function* whatWorks(observed: ObservedTheme): Generator<string> {
@@ -117,7 +131,7 @@ export function* whatWorks(observed: ObservedTheme): Generator<string> {
   const [lowest] = syntax.filter(({ check }) => check.value !== null).sort((a, b) => (a.check.value ?? 0) - (b.check.value ?? 0));
   if (lowest && syntax.every(({ check }) => check.status === 'pass')) {
     const plain = syntax.filter(({ details }) => details.colors[0].source.kind === 'fallback').length;
-    lines.push(`- **The syntax colors on the background of the editor:** all ${String(syntax.length)} reach their minimum. The lowest is ${ratio(lowest)}.${plain > 0 ? ` ${String(plain)} of them have the text color, since no rule colors them.` : ''}`);
+    lines.push(`- **Syntax colors on the editor background:** all ${String(syntax.length)} contrast ratios reach their minimum. The lowest is ${ratio(lowest)}.${plain > 0 ? ` ${plain === syntax.length ? 'All' : String(plain)} of them are measured with the text color, since no rule colors these scopes.` : ''}`);
   }
   // A group of pairs counts only when each of its pairs was measured, and none is below the minimum, even ignored
   for (const [area, name] of Object.entries(PAIR_GROUPS) as [Area, string][]) {
@@ -125,20 +139,20 @@ export function* whatWorks(observed: ObservedTheme): Generator<string> {
     const results = (theme.distinctions ?? []).filter((_, i) => audit.distinctions[i]?.area === area);
     const closest = results.reduce<Distinction | undefined>((min, result) => (min === undefined || result.deltaE2000 < min.deltaE2000 ? result : min), undefined);
     if (!closest || new Set(results.map((result) => result.pair.join('\n'))).size !== expected || results.some((result) => result.status === 'fail')) continue;
-    lines.push(`- **The ${name}:** ${expected === 1 ? 'their difference is' : `the ${String(expected)} pairs are`} at or above ${String(minimum)} in normal vision and in each simulation. The smallest difference is ${formatMeasure(closest.deltaE2000, minimum, 1)}.`);
+    lines.push(`- **${name}:** ${expected === 1 ? 'their CIEDE2000 difference is' : `all ${String(expected)} pairs have a CIEDE2000 difference`} at or above ${String(minimum)}, in normal vision and in each simulation. The smallest is ${formatMeasure(closest.deltaE2000, minimum, 1)}.`);
   }
   const complete = Object.entries(AREAS).filter(([area]) => {
-    const { total, reached } = contrastCounts(contrasts.filter(({ details }) => details.area === area), strict);
+    const { total, reached } = measureCounts(contrasts.filter(({ details }) => details.area === area), strict);
     return total > 0 && reached === total;
   }).map(([, name]) => name);
-  if (complete.length > 0) lines.push(`- **Every contrast ratio of ${complete.length === 1 ? 'this area' : 'these areas'}** was measured, and reaches its minimum: ${list(complete)}.`);
+  if (complete.length > 0) lines.push(`- **Complete areas:** every contrast ratio was measured and reaches its minimum in ${list(complete)}.`);
   if (lines.length === 0) {
-    yield 'This part gives complete results only: main measures that reach their minimum, and groups where each result does. There is none here; the results that reach their minimum are counted above.';
+    yield 'This section lists only main measures that reach their minimum, and groups where every result was measured and does. There are none here. The results that reach their minimum are counted above.';
     return;
   }
   yield* lines;
   yield '';
-  yield 'These results reach the minimums that the audit applies. They do not say that the theme conforms to WCAG as a whole.';
+  yield 'These results reach the minimums applied by the audit. They do not mean that the theme conforms to WCAG as a whole.';
 }
 
 // ----- Contrast opportunities
@@ -148,24 +162,29 @@ function minimumReference(check: Check, minimum: Minimum, unit = ':1'): string {
   return check.minimum === minimum.value ? reference(minimum) : `set by the configuration; the audit uses ${String(minimum.value)}${unit}, ${reference(minimum)}`;
 }
 
-const SITUATIONS: readonly { title: string; matches: (top: string, under: string) => boolean; text: string; step: string }[] = [
+/** What maintainers could write for these colors, when it applies to them: never a key of `colors` for the color of a scope. */
+function ways({ key, scope }: Levers): string {
+  return [...(key ? ['A value in the `colors` of the theme would be used instead of a default.'] : []), ...(scope ? ['A rule of `tokenColors` would give such a scope its own color.'] : [])].join(' ');
+}
+
+const SITUATIONS: readonly { title: string; matches: (top: string, under: string) => boolean; text: string; step: (sources: Levers) => string }[] = [
   {
-    title: 'Two colors of the theme',
+    title: 'Theme-defined colors',
     matches: (top, under) => top === 'theme' && under === 'theme',
-    text: 'The theme sets both colors.',
-    step: 'look at the lightness of the two colors together. A ratio grows when the lighter one gets lighter, or the darker one darker.',
+    text: 'The theme defines both colors.',
+    step: (sources) => `consider the lightness of the two colors together. A contrast ratio grows when the lighter color gets lighter, or the darker one darker. These colors are set in ${list([...sources.set])}.`,
   },
   {
-    title: 'A color of the theme with a default',
+    title: 'Theme colors combined with defaults',
     matches: (top, under) => top !== 'default' || under !== 'default',
-    text: 'A color of the theme meets a default of VS Code, or a default that reads colors of the theme.',
-    step: 'check whether the default suits the color next to it. A value for its key, in the `colors` of the theme, would replace it.',
+    text: 'Both the theme and defaults contribute to these measures. For example, a theme color is shown with a default, or a default reads a theme color or is composed over one.',
+    step: (sources) => `check ${[...(sources.key || !sources.scope ? ['whether each default suits the theme color that it is shown with'] : []), ...(sources.scope ? ['whether the text color suits the scopes that no rule colors'] : [])].join(', and ')}. ${ways(sources)}`.trim(),
   },
   {
-    title: 'Two defaults of VS Code',
+    title: 'Default-provided colors',
     matches: () => true,
-    text: 'The theme sets neither color: these measures describe what VS Code shows with the theme, not a choice of its authors.',
-    step: 'decide whether the theme is meant to cover these places. If it is, a value for one of the two keys would replace its default.',
+    text: 'The theme defines neither color: defaults of VS Code, or of the extension, provide both. These measures describe what VS Code shows with the theme.',
+    step: (sources) => `decide whether the theme is meant to cover these parts of the interface. ${ways(sources)}`.trim(),
   },
 ];
 
@@ -173,12 +192,12 @@ export function* contrastOpportunities(observed: ObservedTheme, heading: (title:
   const { files } = observed;
   const contrasts = measuredAs(observedChecks(observed), 'contrast');
   const below = contrasts.filter(isBelow);
-  const { total, missing } = contrastCounts(contrasts, observed.strict);
+  const { measured } = measureCounts(contrasts, observed.strict);
   if (below.length === 0) {
-    yield total === missing ? 'No contrast ratio was measured, because a color is missing in each of them.' : `None of the ${count(total - missing, 'contrast ratio')} measured is below the applied minimum.`;
+    yield measured === 0 ? 'No contrast ratio was measured, because a color is missing in each of them.' : `None of the ${count(measured, 'measured contrast ratio')} is below the applied minimum.`;
     return;
   }
-  yield `${String(below.length)} of the ${count(total - missing, 'contrast ratio')} measured are below the applied minimum. They are grouped by who gives the two colors. Checks that measure the same keys, with the same result, share a line.`;
+  yield `${String(below.length)} of the ${count(measured, 'measured contrast ratio')} ${below.length === 1 ? 'is' : 'are'} below the applied minimum. They are grouped by where their two colors come from.`;
   const left = new Set(below);
   for (const { title, matches, text: situation, step } of SITUATIONS) {
     const group = [...left].filter(({ details: { colors } }) => matches(owner(colors[0]), owner(colors[1])));
@@ -192,14 +211,21 @@ export function* contrastOpportunities(observed: ObservedTheme, heading: (title:
     // Two columns only: the names of the keys are long, and a wider table does not fit a page
     yield '| Check and measure | Text or element, then what is behind it |';
     yield '| --- | --- |';
-    const lines = new Map<string, string[]>();
-    for (const { check, details } of group) {
-      const line = `<br>${AREAS[details.area]}: **${formatMeasure(check.value ?? 0, Number(check.minimum), 2)}:1**, minimum ${String(check.minimum)}:1<br>${minimumReference(check, details.minimum)} | ${shown(details.colors[0], files)}<br>${shown(details.colors[1], files)} |`;
-      lines.set(line, [...(lines.get(line) ?? []), code(check.label)]);
+    // Checks share a line when they are the same measure: one value before rounding, one minimum, and the same sources
+    const lines = new Map<string, Measured[]>();
+    for (const entry of group) {
+      const { check, details } = entry;
+      const key = JSON.stringify([details.area, check.value, check.minimum, details.minimum, details.colors]);
+      lines.set(key, [...(lines.get(key) ?? []), entry]);
     }
-    for (const [line, labels] of lines) yield `| ${labels.join(', ')}${line}`;
+    for (const entries of lines.values()) {
+      const [{ check, details } = { check: undefined, details: undefined }] = entries;
+      if (!check) continue;
+      const measure = `${AREAS[details.area]}: **${formatMeasure(check.value ?? 0, Number(check.minimum), 2)}:1**, minimum ${String(check.minimum)}:1<br>${minimumReference(check, details.minimum)}`;
+      yield `| ${entries.map((entry) => code(entry.check.label)).join(', ')}<br>${measure} | ${shown(details.colors[0], files)}<br>${shown(details.colors[1], files)} |`;
+    }
     yield '';
-    yield `**Suggested next step:** ${step}`;
+    yield `**Suggested next step:** ${step(levers(group.flatMap(({ details }) => details.colors)))}`;
   }
   yield* sharedSources(below, files, heading);
 }
@@ -209,20 +235,20 @@ export function* legend(themes: readonly ObservedTheme[]): Generator<string> {
   const below = themes.flatMap((observed) => measuredAs(observedChecks(observed), 'contrast').filter(isBelow));
   if (below.length === 0) return;
   yield '';
-  yield 'The minimums of the contrast opportunities, before the configuration:';
+  yield 'The minimums used in the contrast opportunities, before the configuration:';
   yield '';
   yield* minimums(new Set(below.map(({ details }) => details.minimum)));
   yield '';
-  yield 'The sources of their colors, and what they mean for a change:';
+  yield 'Where their colors come from, and what it means for a change:';
   yield '';
   yield* meanings(below.flatMap(({ details }) => details.colors));
 }
 
 /** How many contrast ratios and pairs are below the applied minimum, of those that were measured. */
 export function belowOfMeasured(observed: ObservedTheme): { ratios: string; pairs: string } {
-  const { total, below, missing } = contrastCounts(measuredAs(observedChecks(observed), 'contrast'), observed.strict);
+  const { measured, below } = measureCounts(measuredAs(observedChecks(observed), 'contrast'), observed.strict);
   const pairs = pairCounts(observed.theme.distinctions ?? [], DISTINCT_PAIRS.length);
-  return { ratios: `${String(below)} of ${String(total - missing)}`, pairs: `${String(pairs.confused)} of ${String(pairs.pairs - pairs.notMeasured)}` };
+  return { ratios: `${String(below)} of ${String(measured)}`, pairs: `${String(pairs.confused)} of ${String(pairs.pairs - pairs.notMeasured)}` };
 }
 
 /** The keys and rules that several measures certainly start from, then the same colors that no source links. */
@@ -254,21 +280,21 @@ function* sharedSources(below: readonly Measured[], files: readonly string[], he
   yield heading('Before changing a color');
   if (shared.length > 0) {
     yield '';
-    yield 'Several of these measures start from the same key or rule. Changing it acts on each of them, and on every other place that uses it. It may not be enough for any of them.';
+    yield 'Several of these measures use the same key or rule. Changing it may affect all of them, as well as every other place that uses it, and may not be enough for any of them.';
     yield '';
     for (const { source, top, under, through } of shared) {
-      const roles = [...(top > 0 ? [`the text or element of ${String(top)}`] : []), ...(under > 0 ? [`behind ${String(under)}`] : [])];
-      yield `- ${source.name}${source.key ? ` (${keyOrigin(source.key, files)})` : ''}: ${roles.join(', ')}${through > 0 ? `; ${through === top + under ? 'each time' : `${String(through)} of them`} through another key` : ''}.`;
+      const roles = [...(top > 0 ? [`text or element in ${count(top, 'measure')}`] : []), ...(under > 0 ? [`background in ${count(under, 'measure')}`] : [])];
+      yield `- ${source.name}${source.key ? ` (${keyOrigin(source.key, files)})` : ''}: ${roles.join(', ')}${through > 0 ? ` (${through === top + under ? 'always' : `${String(through)} of them`} through another key)` : ''}.`;
     }
   }
   if (unlinked.length > 0) {
     yield '';
-    yield 'These checks measure the same two colors, but not all from the same sources. A change for one may leave the others as they are:';
+    yield 'These checks measure the same two colors, but not all from the same sources, so a change for one may leave the others as they are:';
     yield '';
     for (const [colors, { labels }] of unlinked) yield `- ${colors}: ${labels.join(', ')}.`;
   }
   yield '';
-  yield '**Suggested next step:** before changing a shared key, look at the other places that use it, then check the result in VS Code, in each state of the interface concerned.';
+  yield '**Suggested next step:** before changing a shared key or rule, look at the other places that use it. Then check the result in VS Code, in each state of the interface concerned.';
 }
 
 // ----- Color distinction observations
@@ -294,7 +320,7 @@ export function* distinctionObservations(observed: ObservedTheme): Generator<str
   const { theme, audit, files, minimum } = observed;
   const results = theme.distinctions ?? [];
   const changed = minimum === observed.reference ? '' : `, set by the configuration instead of ${String(observed.reference)}`;
-  yield `The audit compares ${String(DISTINCT_PAIRS.length)} pairs of colors, and applies a minimum CIEDE2000 difference of ${String(minimum)}${changed}. It is a rule of this project: WCAG does not ask that syntax colors differ from each other. A simulation is a calculation: it does not show that a person confuses two colors.`;
+  yield `The audit compares ${String(DISTINCT_PAIRS.length)} pairs of colors, and applies a minimum CIEDE2000 difference of ${String(minimum)}${changed}. This threshold is defined by this project: WCAG does not require syntax colors to differ from each other. A simulation is a calculation: it does not show that a person confuses two colors.`;
   const pairs = new Map<string, PairObservation>();
   for (const [i, result] of results.entries()) {
     const details = audit.distinctions[i];
@@ -308,11 +334,11 @@ export function* distinctionObservations(observed: ObservedTheme): Generator<str
   }
   if (pairs.size < DISTINCT_PAIRS.length) {
     yield '';
-    yield `${count(DISTINCT_PAIRS.length - pairs.size, 'pair')} could not be measured, because one of the two colors is missing: nothing is known about ${DISTINCT_PAIRS.length - pairs.size === 1 ? 'it' : 'them'}.`;
+    yield `${count(DISTINCT_PAIRS.length - pairs.size, 'pair')} could not be measured, because one of the two colors is missing. Nothing is known about ${DISTINCT_PAIRS.length - pairs.size === 1 ? 'it' : 'them'}.`;
   }
   if (pairs.size === 0) return;
   yield '';
-  yield `| Vision | Models compared | Pairs measured | At or above ${String(minimum)} | Below | Ignored |`;
+  yield `| Vision | Simulation models compared | Measured pairs | At or above ${String(minimum)} | Below | Below, ignored |`;
   yield '| --- | --- | ---: | ---: | ---: | ---: |';
   for (const view of VIEW_LIST) {
     const inView = results.filter((result) => result.view === view);
@@ -325,7 +351,7 @@ export function* distinctionObservations(observed: ObservedTheme): Generator<str
     yield `No measured pair is below ${String(minimum)}${results.some((result) => result.ignored !== undefined && result.status === 'fail') ? ', except those that the configuration ignores' : ''}.`;
     return;
   }
-  yield `${count(below.length, 'pair')} below ${String(minimum)} in at least one vision.`;
+  yield `${count(below.length, 'pair')} ${below.length === 1 ? 'is' : 'are'} below ${String(minimum)} in at least one vision.`;
   const together = new Map<string, PairObservation[]>();
   const alone: PairObservation[] = [];
   for (const entry of below) {
@@ -338,14 +364,14 @@ export function* distinctionObservations(observed: ObservedTheme): Generator<str
     if (!color) continue;
     const names = [...new Set(group.flatMap(({ pair }) => pair))];
     const why = color.source.kind === 'fallback'
-      ? `no rule of \`tokenColors\` colors them, so VS Code gives them the text color, ${describe(color.source.used, files)}`
-      : `${describe(color, files)} colors them all`;
+      ? `no rule of \`tokenColors\` colors them, so VS Code uses the text color, ${describe(color.source.used, files)}`
+      : `they share the ${describe(color, files)}`;
     yield '';
-    yield `- **${list(names)}** have one color, ${code(color.color?.toUpperCase() ?? '')}: ${why}. Their difference is 0 in normal vision and in each simulation, for ${group.length === 1 ? 'this pair' : `these ${String(group.length)} pairs`}: ${group.map(({ pair }) => code(pair.join(' / '))).join(', ')}.`;
+    yield `- **${list(names)}** have the same color, ${code(color.color?.toUpperCase() ?? '')}: ${why}. Their difference is 0 in normal vision and in each simulation, for ${group.length === 1 ? 'this pair' : `these ${String(group.length)} pairs`}: ${group.map(({ pair }) => code(pair.join(' / '))).join(', ')}.`;
   }
   if (alone.length > 0) {
     yield '';
-    yield `The smallest difference of each pair in each vision, with the model that gives it. Those below ${String(minimum)} are in bold.`;
+    yield `The smallest difference of each pair in each vision, with the simulation model that gives it. Those below ${String(minimum)} are in bold.`;
     yield '';
     yield `| Pair and colors | ${VIEW_LIST.map((view) => VIEW_NAMES[view].split(',')[0] ?? '').join(' | ')} |`;
     yield `| --- | ${VIEW_LIST.map(() => '---').join(' | ')} |`;
@@ -367,7 +393,7 @@ export function* distinctionObservations(observed: ObservedTheme): Generator<str
     }
   }
   yield '';
-  yield '**Suggested next step:** decide which of these distinctions matter for the design. Where one does, check whether something else already gives the same information, such as a style, an icon, a position or the syntax itself, and look at the result in VS Code.';
+  yield '**Suggested next step:** decide which of these color distinctions matter for the design. Where one does, check whether something else already conveys the same information, such as a style, an icon, a position or the syntax itself, and look at the result in VS Code.';
 }
 
 // ----- Additional observations
@@ -379,18 +405,18 @@ export function* additionalObservations(observed: ObservedTheme): Generator<stri
   const item = (title: string, items: readonly string[], end: string, separator = ', ') => (items.length === 0 ? [] : [`- **${title} (${String(items.length)}):** ${items.join(separator)}.${end === '' ? '' : ` ${end}`}`]);
   const lines: string[] = [];
   const styles = checks.filter((entry) => entry.details.measure === 'style' && entry.check.status !== 'pass' && counted(entry));
-  lines.push(...item(strict ? 'Styles asked by strict mode, not given by the theme' : 'Styles not given by the theme', styles.map(({ check }) => code(check.label)),
-    `WCAG 1.4.1 asks that color is not the only way to give an information. It asks for none of these styles: the syntax, or VS Code itself, may already give it.${strict ? ' Strict mode counts them by a rule of its own.' : ' They are information.'}`));
+  lines.push(...item(strict ? 'Styles that strict mode expects, not set by the theme' : 'Styles not set by the theme', styles.map(({ check }) => code(check.label)),
+    `WCAG 1.4.1 asks that color is not the only way to convey information. It requires none of these styles: the syntax, or VS Code itself, may already convey it.${strict ? ' Strict mode counts them by a rule of its own.' : ' This is information only.'}`));
   for (const { check, details } of measuredAs(checks, 'difference').filter(isBelow)) {
-    lines.push(`- **A color difference asked by strict mode:** ${code(check.label)} has a CIE76 difference of ${formatMeasure(check.value ?? 0, Number(check.minimum), 1)}, for a minimum of ${String(check.minimum)} (${minimumReference(check, details.minimum, '')}), between ${shown(details.colors[0], files)} and ${shown(details.colors[1], files)}. It is not a contrast ratio.`);
+    lines.push(`- **A color difference that strict mode expects:** ${code(check.label)} has a CIE76 difference of ${formatMeasure(check.value ?? 0, Number(check.minimum), 1)}, for a minimum of ${String(check.minimum)} (${minimumReference(check, details.minimum, '')}), between ${shown(details.colors[0], files)} and ${shown(details.colors[1], files)}. It is not a contrast ratio.`);
   }
   if (strict) lines.push(...notSet(checks, item));
   else {
     const missing = checks.filter(({ check, details }) => check.status === 'missing' && details.measure !== 'style');
-    lines.push(...item('Colors not resolved within the scope of the audit', missing.map(({ check }) => code(check.label)), 'Neither the theme, the defaults of VS Code nor the extension give them, but a view may choose one in its own code. They are information.'));
+    lines.push(...item('Colors not resolved within the scope of the audit', missing.map(({ check }) => code(check.label)), 'Neither the theme, nor VS Code defaults, nor the extension provide them, but a view may choose a color in its own code. This is information only.'));
   }
   const without = (theme.achromatopsia ?? []).filter((pair) => pair.deltaE2000 < minimum);
-  lines.push(...item(`Syntax pairs below ${String(minimum)} without any color`, without.map((pair) => `${code(pair.pair.join(' / '))} ${formatMeasure(pair.deltaE2000, minimum, 1)}`), 'Only the lightness is compared, as an approximation of achromatopsia. They are information.'));
+  lines.push(...item(`Syntax color distinctions below ${String(minimum)} under simulated achromatopsia`, without.map((pair) => `${code(pair.pair.join(' / '))} ${formatMeasure(pair.deltaE2000, minimum, 1)}`), 'Only lightness is compared, which approximates vision without color. This is information only.'));
   const exceptions = [
     ...checks.filter((entry) => isIgnored(entry, strict)).map(({ check }) => `  - ${code(check.label)}${check.value === null ? '' : ` (${formatMeasure(check.value, Number(check.minimum), 2)}, minimum ${String(check.minimum)})`}: ${prose(check.ignored ?? '')}`),
     ...ignoredPairs(theme, minimum),
@@ -433,8 +459,8 @@ function notSet(checks: readonly Observed[], item: (title: string, items: readon
   }
   const names = (set: ReadonlySet<string>) => [...set].sort().map(code);
   return [
-    ...item('Keys that the theme does not set', names(keys), 'Strict mode counts only the colors of the theme, not the defaults of VS Code. Some checks accept another key in their place.'),
+    ...item('Keys that the theme does not set', names(keys), 'Strict mode counts the colors set by the theme, not VS Code defaults. Some checks accept another key instead.'),
     ...item('Scopes that no rule of `tokenColors` colors', names(scopes), ''),
-    ...item('Rules of `semanticTokenColors` that are not there', names(selectors), ''),
+    ...item('Rules of `semanticTokenColors` not set by the theme', names(selectors), ''),
   ];
 }

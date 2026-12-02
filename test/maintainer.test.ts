@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as api from '../src/index.ts';
 import { HELP, main } from '../src/main.ts';
+import type { InputDetails } from '../src/details.ts';
 import { maintainerReport } from '../src/maintainer.ts';
 import { auditInputsWithDetails } from '../src/report.ts';
 import { EXAMPLE, example } from './example.ts';
@@ -116,12 +117,26 @@ function part(markdown: string, heading: string): string {
 }
 
 const SECTIONS = ['At a glance', 'What already works well', 'Contrast opportunities', 'Color distinction observations', 'Additional observations'];
-const COMMON = ['Understanding the findings', 'Methodology and limitations', 'Technical audit result', 'Reproducing this review'];
+const COMMON = ['Understanding the findings', 'Methodology and limitations', 'Technical audit result', 'How to reproduce this review'];
 
 test('one theme has one level of parts, in the order of reading, with the technical result near the end', async () => {
   const { out } = await run([DARK, ...MAINTAINER]);
   assert.deepEqual(out.split('\n').filter((line) => /^##? /.test(line)), ['# Accessibility review: Oracle Dark', ...[...SECTIONS, ...COMMON].map((title) => `## ${title}`)]);
-  assert.match(out, /\nIt is not a certification|It is not a certification, it does not judge the design, and it asks for no change\.\n/);
+  assert.ok(out.startsWith(`# Accessibility review: Oracle Dark
+
+This review is designed to help the maintainers of this theme explore opportunities to improve accessibility while preserving the theme's visual identity.
+
+It highlights what already works well, measured contrast results, color distinctions that may deserve attention, and the sources of the colors involved.
+
+The findings are based on automated measurements and simulations. They are intended to support informed design decisions, not to judge the theme or certify its accessibility. They ask for no change.
+
+- **Theme:** Oracle Dark, dark, in \`dark.json\`.
+- **Extension:** \`vscode-theme-audit.vscode-theme-audit-oracle 0.0.0\`.
+- **Source:** the theme file \`dark.json\`.
+`));
+  const two = (await run([ORACLE, ...MAINTAINER])).out;
+  assert.match(two, /\nThis review is designed to help the maintainers of these themes explore opportunities to improve accessibility while preserving the visual identity of each theme\.\n/);
+  assert.match(two, / not to judge the themes or certify their accessibility\. They ask for no change\.\n/);
   // The status of the engine is in the technical part only, and is the one of the ci profile
   assert.equal(out.split('FAIL').length, 2);
   const technical = part(out, '## Technical audit result');
@@ -136,7 +151,7 @@ test('several themes have a table with their own numbers and links, then each it
   assert.deepEqual(out.split('\n').filter((line) => line.startsWith('## ')), [...titles.map((title, i) => `## ${String(i + 1)}. ${title}`), ...COMMON.map((title) => `## ${title}`)]);
   for (const title of SECTIONS) assert.equal(out.split(`\n### ${title}\n`).length - 1, 5, title);
   for (const i of [1, 2, 3, 4, 5]) assert.ok(out.includes(`](#theme-${String(i)})`) && out.split(`<a id="theme-${String(i)}"></a>`).length === 2, String(i));
-  for (const id of ['understanding', 'methodology', 'technical', 'reproducing']) assert.ok(out.includes(`](#${id})`) && out.split(`<a id="${id}"></a>`).length === 2, id);
+  for (const id of ['understanding', 'methodology', 'technical', 'reproduce']) assert.ok(out.includes(`](#${id})`) && out.split(`<a id="${id}"></a>`).length === 2, id);
   // Two themes with one name keep their own files and numbers
   const rows = out.split('\n').filter((line) => /^\| \d \|/.test(line));
   assert.match(rows[1] ?? '', /^\| 2 \| \[Oracle Dark\]\(#theme-2\) \| dark \| `themes\/dark\.json` \| 16 of 248 \| 21 of 37 \|$/);
@@ -148,7 +163,7 @@ test('several themes have a table with their own numbers and links, then each it
 test('the identification gives the extension, the configuration and what was audited, without the folders of the computer', async () => {
   const folder = (await run([ORACLE, ...MAINTAINER])).out;
   assert.ok(folder.startsWith('# Accessibility review: `vscode-theme-audit.vscode-theme-audit-oracle 0.0.0`\n'));
-  assert.match(folder, /\n- \*\*Audited:\*\* the extension folder `oracle-extension`\.\n- \*\*With:\*\* vscode-theme-audit `[^`]+` and the colors of VS Code `1\.147\.0`, in general mode, without configuration\.\n/);
+  assert.match(folder, /\n- \*\*Source:\*\* the extension folder `oracle-extension`\.\n- \*\*Audited with:\*\* [^\n]*vscode-theme-audit[^\n]* `\d+\.\d+\.\d+`,? and the colors of VS Code `1\.147\.0`, in general mode, without configuration\.\n/);
   assert.match((await run([DARK, '--strict', '--config', PRECISION, ...MAINTAINER])).out, /, in strict mode, with the configuration `precision\.json`\.\n/);
   assert.match((await run([`${FIXTURES}/extension`, ...MAINTAINER])).out, /, in general mode, with the configuration `\.vscode-theme-audit\.json` of the extension\.\n/);
   const temp = mkdtempSync(join(tmpdir(), 'vscode-theme-audit-maintainer-'));
@@ -163,48 +178,141 @@ test('the identification gives the extension, the configuration and what was aud
     // From another folder, the paths of the report start with ../ : this one gives the names that a maintainer knows
     const { out, code } = await run([join(temp, 'a theme.vsix'), ...MAINTAINER], join(temp, 'work'));
     assert.equal(code, 2);
-    for (const hidden of [temp, tmpdir(), 'vscode-theme-audit-', '../', homedir()]) assert.ok(!out.replaceAll('https://github.com/mickaellherminez/vscode-theme-audit', '').replaceAll('npx vscode-theme-audit@', '').includes(hidden), hidden);
+    for (const hidden of [temp, tmpdir(), 'vscode-theme-audit-', '../', homedir()]) assert.ok(!out.replaceAll('https://github.com/mickaellherminez/vscode-theme-audit', '').includes(hidden), hidden);
     assert.ok(out.includes('| `themes/ok.json` |'));
     assert.match(out, /\n {2}- missing: themes&#47;none&#46;json&#58; cannot be read &#40;ENOENT/);
     assert.match(out, /\n {2}- loop: includes itself &#40;themes&#47;loop&#46;json/);
     const sha256 = createHash('sha256').update(vsix).digest('hex');
-    assert.ok(out.includes(`\n- \`a theme.vsix\`: SHA-256 \`${sha256}\`, of the whole \`.vsix\` file.\n`));
+    assert.ok(out.includes(`\n- \`a theme.vsix\`: SHA-256 \`${sha256}\`, which covers the whole \`.vsix\` file.\n`));
     assert.ok(out.includes(" 'path/to/a theme.vsix' --profile maintainer > review.md\n"));
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 });
 
+/** The commands of a review, without `npx vscode-theme-audit@x` or `node src/cli.ts`, as a POSIX shell reads their words. */
+function commands(markdown: string): { tool: string; args: string[] }[] {
+  const lines = part(markdown, '## How to reproduce this review').split('\n```')[1]?.split('\n').slice(1) ?? [];
+  return lines.map((line) => {
+    const words = [...(line.split(' > ')[0] ?? '').matchAll(/'([^']*)'|\S+/g)].map((match) => match[1] ?? match[0]);
+    return { tool: words.slice(0, 2).join(' '), args: words.slice(2) };
+  });
+}
+
 test('the commands to get the review again are accepted, and give it', async () => {
-  for (const args of [[ORACLE], [DARK, '--strict'], [ORACLE, '--config', EXCEPTIONS, '--strict'], [`${FIXTURES}/extension`]]) {
-    const first = (await run([...args, ...MAINTAINER])).out;
-    const commands = part(first, '## Reproducing this review').split('\n').filter((line) => line.startsWith('npx '));
-    assert.equal(commands.length, 2);
-    for (const [i, command] of commands.entries()) {
-      const words = command.split(/ {2}# /)[0]?.split(' > ')[0]?.split(' ').slice(2) ?? [];
-      // Each name is in the folder where the test put it
-      const real = words.map((word) => (word.startsWith('path/to/') ? args.find((arg) => arg.endsWith(word.slice('path/to/'.length))) ?? '?' : word));
-      const again = await run(real);
-      assert.equal(again.err, '', command);
-      if (i === 0) assert.equal(again.out, first);
-      else assert.equal(again.out, (await run([...args, '--json'])).out);
+  const temp = mkdtempSync(join(tmpdir(), 'vscode-theme-audit-commands-'));
+  try {
+    // Names with spaces and special characters, a .vsix, and two files with the same name in two folders
+    const theme = JSON.stringify({ name: 'T', type: 'dark', colors: { 'editor.background': '#1E1E2E', 'editorLineNumber.foreground': '#585B70' } });
+    for (const folder of ['one', 'two', 'my theme (v2) & co']) mkdirSync(join(temp, folder));
+    for (const file of ['one/theme.json', 'two/theme.json', 'my theme (v2) & co/dark $HOME; #1.json']) writeFileSync(join(temp, file), theme);
+    const manifest = { name: 'n', publisher: 'p', version: '1.0.0', contributes: { themes: [{ label: 'T', uiTheme: 'vs-dark', path: './t.json' }] } };
+    writeFileSync(join(temp, 'my theme (v2) & co/package.json'), JSON.stringify({ ...manifest, contributes: { themes: [{ label: 'T', uiTheme: 'vs-dark', path: './dark $HOME; #1.json' }] } }));
+    writeFileSync(join(temp, 'p.n-1.0.0.vsix'), zip({ 'extension/package.json': JSON.stringify(manifest), 'extension/t.json': theme }));
+    const cases: [string[], Record<string, string>][] = [
+      [[DARK], { 'path/to/dark.json': DARK }], [[ORACLE], { 'path/to/oracle-extension': ORACLE }], [[DARK, '--strict'], { 'path/to/dark.json': DARK }],
+      // A configuration given with --config, then the one that the command finds by itself
+      [[ORACLE, '--config', EXCEPTIONS, '--strict'], { 'path/to/oracle-extension': ORACLE, 'path/to/exceptions.json': EXCEPTIONS }],
+      [[`${FIXTURES}/extension`], { 'path/to/extension': `${FIXTURES}/extension` }],
+      [[join(temp, 'p.n-1.0.0.vsix')], { 'path/to/p.n-1.0.0.vsix': join(temp, 'p.n-1.0.0.vsix') }],
+      [[join(temp, 'my theme (v2) & co')], { 'path/to/my theme (v2) & co': join(temp, 'my theme (v2) & co') }],
+      [[join(temp, 'my theme (v2) & co/dark $HOME; #1.json')], { 'path/to/dark $HOME; #1.json': join(temp, 'my theme (v2) & co/dark $HOME; #1.json') }],
+      [[DARK, ORACLE], { 'path/to/dark.json': DARK, 'path/to/oracle-extension': ORACLE }],
+      [[join(temp, 'one/theme.json'), DARK, join(temp, 'two/theme.json')], { 'path/to/input-1/theme.json': join(temp, 'one/theme.json'), 'path/to/dark.json': DARK, 'path/to/input-3/theme.json': join(temp, 'two/theme.json') }],
+    ];
+    for (const [args, files] of cases) {
+      const first = (await run([...args, ...MAINTAINER])).out;
+      const [review, json, ...others] = commands(first);
+      assert.ok(review && json && others.length === 0, args.join(' '));
+      assert.deepEqual([...review.args, ...json.args].filter((word) => word.startsWith('path/to/')), [...Object.keys(files), ...Object.keys(files)], args.join(' '));
+      const real = (words: string[]) => run(words.map((word) => files[word] ?? word));
+      assert.deepEqual(await real(review.args), { ...await run([...args, ...MAINTAINER]), out: first }, args.join(' '));
+      assert.equal((await real(json.args)).out, (await run([...args, '--json'])).out, args.join(' '));
+      const automatic = args[0] === `${FIXTURES}/extension`;
+      assert.equal(first.includes('\n- The configuration is the `.vscode-theme-audit.json` of the extension, which the command finds by itself.\n'), automatic);
     }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
-  const { report, details } = await auditInputsWithDetails([DARK], { version: 'test', cwd: ROOT });
-  details.inputs = [{ kind: 'open-vsx', name: 'open-vsx:someone.theme@1.2.3', sha256: 'abc' }, { kind: 'vsix', name: "it's `quoted`.vsix", sha256: 'def' }];
-  const unsafe = part(maintainerReport(report, details), '## Reproducing this review');
-  assert.ok(!unsafe.includes('```'), 'a name that cannot be written in a command gives no command');
-  details.inputs = details.inputs.slice(0, 1);
-  const openVsx = part(maintainerReport(report, details), '## Reproducing this review');
-  assert.match(openVsx, /\nnpx vscode-theme-audit@test open-vsx:someone\.theme@1\.2\.3 --profile maintainer > review\.md\n/);
+});
+
+test('the commands name a version that has this profile, or say that none is published', async () => {
+  const review = async (version: string, inputs?: InputDetails[]) => {
+    const { report, details } = await auditInputsWithDetails([DARK], { version, cwd: ROOT });
+    if (inputs) details.inputs = inputs;
+    return maintainerReport(report, details);
+  };
+  for (const version of ['0.2.1', '0.1.0', 'test']) {
+    const out = await review(version);
+    assert.ok(out.includes(`\n- **Audited with:** a development version of vscode-theme-audit, after \`${version}\`, and the colors`), version);
+    assert.ok(out.includes('\nThis review was written by a development version: no published version has `--profile maintainer` yet.'), version);
+    assert.deepEqual(commands(out).map(({ tool }) => tool), ['node src/cli.ts', 'node src/cli.ts']);
+    assert.ok(!out.includes('npx'), version);
+  }
+  for (const version of ['0.2.2', '0.2.10', '0.3.0', '1.0.0']) {
+    const out = await review(version);
+    assert.ok(out.includes(`\n- **Audited with:** vscode-theme-audit \`${version}\` and the colors`), version);
+    assert.deepEqual(commands(out).map(({ tool }) => tool), [`npx vscode-theme-audit@${version}`, `npx vscode-theme-audit@${version}`]);
+    assert.ok(!out.includes('development version'), version);
+  }
+  // Open VSX: the version found, even when the command did not give one
+  const openVsx = await review('0.2.2', [{ kind: 'open-vsx', name: 'open-vsx:someone.theme@1.2.3', sha256: 'abc' }]);
+  assert.match(openVsx, /\nnpx vscode-theme-audit@0\.2\.2 open-vsx:someone\.theme@1\.2\.3 --profile maintainer > review\.md\n/);
+  assert.match(openVsx, /\n- `open-vsx:someone\.theme@1\.2\.3`: SHA-256 `abc`, which covers the whole `\.vsix` file that Open VSX serves for this version\.\n/);
   assert.ok(!openVsx.includes('path/to'));
+  // A name that cannot be written in a command gives no command
+  for (const name of ["it's.vsix", 'a`b.vsix', 'a\nb.vsix']) assert.deepEqual(commands(await review('0.2.2', [{ kind: 'vsix', name, sha256: 'def' }])), [], name);
+});
+
+test('files with the same name stay distinct, and a path outside what was audited keeps its name only', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'vscode-theme-audit-names-'));
+  try {
+    // A theme that includes two base.json of the extension, then a file outside it
+    const write = (file: string, content: object) => {
+      mkdirSync(join(temp, file, '..'), { recursive: true });
+      writeFileSync(join(temp, file), JSON.stringify(content));
+    };
+    write('theme/package.json', { name: 'n', publisher: 'p', version: '1.0.0', contributes: { themes: [{ label: 'T', uiTheme: 'vs-dark', path: './themes/dark.json' }, { label: 'Broken', uiTheme: 'vs-dark', path: './themes/broken.json' }] } });
+    write('theme/themes/dark.json', { include: './base.json', colors: { 'editor.background': '#1E1E2E' } });
+    write('theme/themes/base.json', { include: '../shared/base.json', colors: { 'editorLineNumber.foreground': '#585B70' } });
+    write('theme/shared/base.json', { include: '../../client-secret/relative.json', colors: { 'tab.inactiveForeground': '#585B70', 'tab.inactiveBackground': '#1E1E2E' } });
+    write('client-secret/relative.json', { colors: { 'sideBar.foreground': '#585B70', 'sideBar.background': '#1E1E2E', 'button.background': 'blue' } });
+    write('theme/themes/broken.json', { include: '../../client-secret/none.json' });
+    write('work/x.json', {});
+    for (const [input, cwd] of [['theme', temp], [join(temp, 'theme'), join(temp, 'work')], ['../theme', join(temp, 'work')]] as const) {
+      const { out } = await run([input, ...MAINTAINER], cwd);
+      for (const included of ['`editorLineNumber.foreground` (set by `themes/base.json`, which the theme includes)', '`tab.inactiveForeground` (set by `shared/base.json`, which the theme includes)', '`sideBar.foreground` (set by `relative.json`, which the theme includes)']) assert.ok(out.includes(included), included);
+      for (const hidden of [temp, 'client-secret', '../', '..&#47;', '\\', homedir(), tmpdir()]) assert.ok(!out.includes(hidden), `${input}: ${hidden}`);
+      assert.match(out, /\n {2}- T: [^\n]*button&#46;background/);
+      assert.match(out, /\n {2}- Broken: none&#46;json&#58; cannot be read/);
+    }
+    // The names of Windows, on every system
+    const { report, details } = await auditInputsWithDetails(['theme'], { version: 'test', cwd: temp });
+    const [theme, broken] = report.themes;
+    const [known, unread] = details.themes;
+    const [input] = details.inputs;
+    assert.ok(theme && broken && known && unread && input);
+    input.name = 'C:\\Users\\jo\\theme';
+    theme.file = 'C:\\Users\\jo\\theme\\themes\\dark.json';
+    known.files = [theme.file, 'C:\\Users\\jo\\theme\\themes\\base.json', 'C:\\Users\\jo\\theme\\shared\\base.json', 'D:\\client-secret\\relative.json'];
+    theme.warnings = ['D:\\client-secret\\relative.json: "button.background" is not a hexadecimal color ("blue"): VS Code shows #FF0000'];
+    const windows = maintainerReport(report, details);
+    assert.ok(windows.includes('| `themes/dark.json` |') && windows.includes('(set by `themes/base.json`, which') && windows.includes('(set by `shared/base.json`, which') && windows.includes('(set by `relative.json`, which'));
+    for (const hidden of ['client-secret', 'Users', 'C:', 'D:', 'C&#58;', 'D&#58;']) assert.ok(!windows.includes(hidden), hidden);
+    // Two files outside, with one name: their places tell them apart
+    known.files = [theme.file, 'D:\\a\\base.json', 'E:\\b\\base.json', 'D:\\client-secret\\relative.json'];
+    const twins = maintainerReport(report, details);
+    assert.ok(twins.includes('(set by `base.json (file 2)`, which') && twins.includes('(set by `base.json (file 3)`, which'));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test('a theme that cannot be read says so, and nothing else about its colors', async () => {
   const { out, code } = await run([`${FIXTURES}/extension`, ...MAINTAINER]);
   assert.equal(code, 2);
   assert.match(out, /\n\| 2 \| \[Golden Broken\]\(#theme-2\) \| light \| `themes\/broken\.json` \| cannot be read \| cannot be read \|\n/);
-  assert.match(part(out, '## 2. Golden Broken (light)'), /^\nThis theme could not be read, so nothing is known about its colors: VS Code cannot parse this JSON&#58; [^\n]+\.\n/);
+  assert.match(part(out, '## 2. Golden Broken (light)'), /^\nThis theme could not be read, so this review has no measure for it: VS Code cannot parse this JSON&#58; [^\n]+\.\n/);
   assert.match(out, /\n- \*\*Status:\*\* ERROR, exit code 2, the same for every profile\.\n/);
 });
 
@@ -212,7 +320,7 @@ test('the variety between themes is a part of its own in strict mode, with each 
   const { out } = await run([`${FIXTURES}/variety`, '--strict', ...MAINTAINER]);
   const variety = part(out, '## Variety between the themes');
   assert.match(variety, /\n\*\*variety, dark: 2 themes compared\.\*\*\n/);
-  assert.match(variety, /\n\| `editor\.background` \| 8 \| 13\.9 \| `365-01-dark-theme\.json` and `365-07-dark-theme\.json` \|\n/);
+  assert.match(variety, /\n\| `editor\.background` \| 8 \| 13\.9 \| `themes\/365-01-dark-theme\.json` and `themes\/365-07-dark-theme\.json` \|\n/);
   assert.match(variety, /Every comparison is at or above its minimum\./);
   assert.ok(!(await run([`${FIXTURES}/variety`, ...MAINTAINER])).out.includes('Variety between the themes'));
   // Two copies of one theme have no variety: each failure of the report is there
@@ -227,7 +335,7 @@ test('a large report is complete: it is never truncated', async () => {
   const { out } = await run(['test/data/365', ...MAINTAINER]);
   assert.equal(out.split('\n').filter((line) => /^## \d+\. /.test(line)).length, 48);
   assert.ok(Buffer.byteLength(out) > 60_000, 'larger than the limit of the ci profile');
-  assert.ok(out.endsWith('differ between versions of Node.js and systems.\n'));
+  assert.ok(out.endsWith('differ between versions of Node.js and between systems.\n'));
   assert.doesNotMatch(out, /truncated|undefined|\[object|NaN/);
 });
 

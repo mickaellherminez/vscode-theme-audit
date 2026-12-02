@@ -9,6 +9,7 @@ import { DEFAULT_THRESHOLDS } from './config.ts';
 import type { ExtensionIdentity, InputDetails, ReportDetails, ThemeDetails } from './details.ts';
 import { additionalObservations, atAGlance, belowOfMeasured, contrastOpportunities, distinctionObservations, legend, whatWorks } from './observations.ts';
 import type { ObservedTheme } from './observations.ts';
+import { baseName, insideOrName, withoutFolders } from './paths.ts';
 import { failureParts, markdownText as text } from './presentation.ts';
 import { code, count, list, prose } from './provenance.ts';
 import { exitCode } from './report.ts';
@@ -18,44 +19,51 @@ const TYPES: Record<string, string> = { vs: 'light', 'vs-dark': 'dark', 'hc-blac
 const themeType = (uiTheme: string) => TYPES[uiTheme] ?? text(uiTheme);
 const DOCUMENTATION = 'https://github.com/mickaellherminez/vscode-theme-audit/blob/main/docs/checks.md#where-the-minimums-come-from';
 
-/** The last name of a path. */
-const base = (path: string) => path.split('/').at(-1) ?? path;
+/** Each name once: the second one with the same name has its number after it. */
+function different(names: readonly string[], number: (i: number) => string): string[] {
+  return names.map((name, i) => (names.indexOf(name) === names.lastIndexOf(name) ? name : `${name} ${number(i)}`));
+}
 
 /**
  * The paths of the report, as a maintainer knows them: inside what was audited, without the folders of the computer that
- * ran the audit.
+ * ran the audit. A path outside keeps its last name.
  */
 class Paths {
   /** The file of each theme, at its place: two inputs can give one file different names. */
   readonly themes: string[] = [];
+  /** The files of each theme, at its place, each with its own name. */
+  readonly files: string[][] = [];
   private readonly names = new Map<string, string>();
 
   constructor(report: Report, details: ReportDetails) {
     for (const [i, theme] of report.themes.entries()) {
       const known = details.themes[i];
       const input = details.inputs[known?.input ?? 0];
-      this.themes.push(this.inside(theme.file, input));
-      for (const path of [theme.file, ...(known?.files ?? []), ...(theme.config === undefined || theme.config === details.config ? [] : [theme.config])]) this.names.set(path, this.inside(path, input));
+      const inside = (path: string) => {
+        if (input?.kind === 'theme file' || !input) return baseName(path);
+        return insideOrName(path, input.name).replace(input.kind === 'extension folder' ? /^$/ : /^extension\//, '');
+      };
+      this.themes.push(inside(theme.file));
+      // The last names, or the paths inside the extension when two files have the same one
+      const files = (known?.files ?? []).map(inside);
+      const last = files.map(baseName);
+      this.files.push(different(files.map((file, j) => (last.indexOf(last[j] ?? '') === last.lastIndexOf(last[j] ?? '') ? last[j] ?? '' : file)), (j) => `(file ${String(j + 1)})`));
+      for (const path of [theme.file, ...(known?.files ?? []), ...(theme.config === undefined || theme.config === details.config ? [] : [theme.config])]) this.names.set(path, inside(path));
     }
-    for (const variety of report.variety) this.names.set(variety.folder, base(variety.folder));
-    for (const input of details.inputs) if (input.kind !== 'open-vsx') this.names.set(input.name, base(input.name));
-    if (details.config !== undefined) this.names.set(details.config, base(details.config));
-  }
-
-  private inside(path: string, input: InputDetails | undefined): string {
-    if (input && input.kind !== 'theme file' && path.startsWith(`${input.name}/`)) return path.slice(input.name.length + 1).replace(input.kind === 'extension folder' ? /^$/ : /^extension\//, '');
-    return input?.kind === 'theme file' || path.startsWith('../') || /^(?:\/|[A-Za-z]:)/.test(path) ? base(path) : path;
+    for (const variety of report.variety) this.names.set(variety.folder, baseName(variety.folder));
+    for (const input of details.inputs) if (input.kind !== 'open-vsx') this.names.set(input.name, baseName(input.name));
+    if (details.config !== undefined) this.names.set(details.config, baseName(details.config));
   }
 
   name(path: string): string {
     return this.names.get(path) ?? path;
   }
 
-  /** A message of the report, with the same names. */
+  /** A message of the report, with the same names, and no other folder. */
   in(message: string): string {
     let result = message;
     for (const [path, name] of [...this.names].sort(([a], [b]) => b.length - a.length)) if (path !== name) result = result.replaceAll(path, name);
-    return result;
+    return withoutFolders(result, '');
   }
 }
 
@@ -77,15 +85,20 @@ function* identification(report: Report, details: ReportDetails, paths: Paths, o
   const subject = single ? prose(only.label) : extensions.length === 1 && extensions[0] !== undefined && extensions[0] !== '' ? extensions[0] : count(report.themes.length, 'theme');
   yield `# Accessibility review: ${subject}`;
   yield '';
-  yield `This review measures the colors of ${single ? 'this theme' : 'these themes'}, compares them with the minimums that the audit uses, and says where they come from, to help ${single ? 'its' : 'their'} maintainers look at them. It is not a certification, it does not judge the design, and it asks for no change.`;
+  const [themes, identity, judged] = single ? ['this theme', "the theme's visual identity", 'the theme'] : ['these themes', 'the visual identity of each theme', 'the themes'];
+  yield `This review is designed to help the maintainers of ${themes} explore opportunities to improve accessibility while preserving ${identity}.`;
+  yield '';
+  yield 'It highlights what already works well, measured contrast results, color distinctions that may deserve attention, and the sources of the colors involved.';
+  yield '';
+  yield `The findings are based on automated measurements and simulations. They are intended to support informed design decisions, not to judge ${judged} or certify ${single ? 'its' : 'their'} accessibility. They ask for no change.`;
   yield '';
   if (single) yield `- **Theme:** ${prose(only.label)}, ${themeType(only.uiTheme)}, in ${code(paths.themes[0] ?? '')}.`;
-  yield `- **${extensions.length > 1 ? 'Extensions' : 'Extension'}:** ${list(extensions.map((name) => (name === '' ? 'none declares the theme' : name)))}.`;
-  yield `- **Audited:** ${list(details.inputs.map(({ kind, name }) => `${INPUTS[kind]} ${code(paths.name(name))}`))}.`;
-  yield `- **With:** vscode-theme-audit ${code(report.tool.version)} and the colors of VS Code ${code(report.vscode.version)}, in ${report.strict ? 'strict' : 'general'} mode, ${configuration(report, details, paths)}.`;
+  yield `- **${extensions.length > 1 ? 'Extensions' : 'Extension'}:** ${list(extensions.map((name) => (name === '' ? 'none (no extension declares this theme)' : name)))}.`;
+  yield `- **Source:** ${list(details.inputs.map(({ kind, name }) => `${INPUTS[kind]} ${code(paths.name(name))}`))}.`;
+  yield `- **Audited with:** ${isReleased(report) ? '' : 'a development version of '}vscode-theme-audit${isReleased(report) ? ` ${code(report.tool.version)}` : `, after ${code(report.tool.version)},`} and the colors of VS Code ${code(report.vscode.version)}, in ${report.strict ? 'strict' : 'general'} mode, ${configuration(report, details, paths)}.`;
   if (single) return;
   yield '';
-  yield '| | Theme | Type | File | Contrast ratios below, of those measured | Pairs below, of those measured |';
+  yield '| | Theme | Type | File | Contrast ratios below the minimum | Color pairs below the minimum |';
   yield '| ---: | --- | --- | --- | ---: | ---: |';
   for (const [i, theme] of report.themes.entries()) {
     const known = observed[i];
@@ -93,7 +106,7 @@ function* identification(report: Report, details: ReportDetails, paths: Paths, o
     yield `| ${String(i + 1)} | [${prose(theme.label)}](#theme-${String(i + 1)}) | ${themeType(theme.uiTheme)} | ${code(paths.themes[i] ?? '')} | ${ratios} | ${pairs} |`;
   }
   yield '';
-  yield `Each theme has its own part. After them: ${[...(report.variety.length > 0 ? ['[variety between the themes](#variety)'] : []), '[understanding the findings](#understanding)', '[methodology and limitations](#methodology)', '[technical audit result](#technical)', '[reproducing this review](#reproducing)'].join(', ')}.`;
+  yield `Both columns count the measured ones only. Each theme has its own section below. The sections after them apply to every theme: ${[...(report.variety.length > 0 ? ['[variety between the themes](#variety)'] : []), '[understanding the findings](#understanding)', '[methodology and limitations](#methodology)', '[technical audit result](#technical)', '[how to reproduce this review](#reproduce)'].join(', ')}.`;
 }
 
 function configuration(report: Report, details: ReportDetails, paths: Paths): string {
@@ -104,9 +117,9 @@ function configuration(report: Report, details: ReportDetails, paths: Paths): st
 
 // ----- Each theme
 
-function observedTheme(theme: ThemeReport, known: ThemeDetails | undefined, report: Report): ObservedTheme | undefined {
+function observedTheme(theme: ThemeReport, known: ThemeDetails | undefined, files: readonly string[], report: Report): ObservedTheme | undefined {
   if (!known?.audit) return undefined;
-  return { theme, audit: known.audit, files: known.files, strict: report.strict, minimum: theme.thresholds?.deltaE2000 ?? report.minimumDeltaE2000, reference: report.minimumDeltaE2000 };
+  return { theme, audit: known.audit, files, strict: report.strict, minimum: theme.thresholds?.deltaE2000 ?? report.minimumDeltaE2000, reference: report.minimumDeltaE2000 };
 }
 
 function* themePart(theme: ThemeReport, i: number, observed: ObservedTheme | undefined, error: string, single: boolean): Generator<string> {
@@ -119,7 +132,7 @@ function* themePart(theme: ThemeReport, i: number, observed: ObservedTheme | und
   }
   if (!observed) {
     yield '';
-    yield `This theme could not be read, so nothing is known about its colors: ${text(error)}.`;
+    yield `This theme could not be read, so this review has no measure for it: ${text(error)}.`;
     return;
   }
   const sections: [string, Iterable<string>][] = [
@@ -138,7 +151,7 @@ function* themePart(theme: ThemeReport, i: number, observed: ObservedTheme | und
 }
 
 function* varietyPart(variety: readonly VarietyReport[], paths: Paths): Generator<string> {
-  yield 'Strict mode compares the themes of one type in an extension, since each of them must look different from the others. It is a rule of 365 Day & Night, with CIE76 differences, and counts in no theme.';
+  yield 'Strict mode compares the themes of each type in an extension, which must look different from one another: a rule of 365 Day & Night, with CIE76 differences. Its results belong to no single theme.';
   for (const { folder, uiTheme, themes, measures, failures, maxPerFamily } of variety) {
     yield '';
     yield `**${prose(paths.name(folder))}, ${themeType(uiTheme)}: ${count(themes.length, 'theme')} compared.**`;
@@ -147,7 +160,7 @@ function* varietyPart(variety: readonly VarietyReport[], paths: Paths): Generato
     yield '| --- | ---: | ---: | --- |';
     for (const { measure, threshold, pairs } of measures) {
       const [closest] = pairs;
-      yield `| ${code(measure)} | ${threshold === null ? 'information' : String(threshold)} | ${closest ? closest.deltaE.toFixed(1) : '—'} | ${closest ? closest.themes.map((name) => code(base(name))).join(' and ') : '—'} |`;
+      yield `| ${code(measure)} | ${threshold === null ? 'information' : String(threshold)} | ${closest ? closest.deltaE.toFixed(1) : '—'} | ${closest ? closest.themes.map((name) => code(paths.name(name))).join(' and ') : '—'} |`;
     }
     yield '';
     yield `At most ${String(maxPerFamily)} themes of a type may share a hue family.`;
@@ -160,23 +173,24 @@ function* varietyPart(variety: readonly VarietyReport[], paths: Paths): Generato
 // ----- How to read it
 
 function* understanding(report: Report, observed: readonly ObservedTheme[]): Generator<string> {
-  yield '- **A measure** is a calculation on two colors: a contrast ratio of WCAG 2, from 1:1 to 21:1, or a color difference. It is the same for every reader of this review.';
-  yield `- **A reference of WCAG** is the success criterion whose value the audit uses: ${String(DEFAULT_THRESHOLDS.text)}:1 for text (1.4.3, level AA), ${String(DEFAULT_THRESHOLDS.nonText)}:1 for indicators, borders, icons and lines (1.4.11, level AA), ${String(DEFAULT_THRESHOLDS.enhancedText)}:1 for enhanced contrast (1.4.6, level AAA). The audit did not study whether each criterion applies to each place of VS Code: a measure below one of them is not a proof that the theme does not conform to WCAG.`;
-  yield `- **A choice or a rule of this project** is not a requirement of WCAG. Asking for ${String(DEFAULT_THRESHOLDS.enhancedText)}:1 for the text of high contrast themes is a choice; the minimums of selections and the CIEDE2000 difference of ${String(report.minimumDeltaE2000)} are rules. For some of them, [no written reason was found](${DOCUMENTATION}).`;
-  yield '- **A rule of strict mode** comes from 365 Day & Night, the themes that this audit was first written for. It asks for more than the general mode, and for things that only these themes need.';
-  yield '- **A configured value** replaces a minimum of the audit in this review. The measure does not change, and the minimum of the audit is given next to it.';
+  const { text: textMinimum, nonText, enhancedText } = DEFAULT_THRESHOLDS;
+  yield '- **A measure** is a calculation on two colors: a WCAG 2 contrast ratio, from 1:1 to 21:1, or a color difference. It does not depend on the minimum that it is compared with.';
+  yield `- **A WCAG reference** is the success criterion whose value the audit uses: ${String(textMinimum)}:1 for text (1.4.3, level AA), ${String(nonText)}:1 for indicators, borders, icons and lines (1.4.11, level AA), ${String(enhancedText)}:1 for enhanced contrast (1.4.6, level AAA). Whether each criterion applies to each part of VS Code was not studied: a measure below one of these values does not establish non-conformance with WCAG.`;
+  yield `- **Project-defined thresholds** are not WCAG requirements. Applying ${String(enhancedText)}:1 to the text of high contrast themes is a project choice. The minimums for selections and the CIEDE2000 difference of ${String(report.minimumDeltaE2000)} are project rules, and for some of them, [no written reason was found](${DOCUMENTATION}).`;
+  yield '- **A strict mode rule** comes from 365 Day & Night, the themes that this audit was first written for. Strict mode expects more than general mode, including things that only these themes need.';
+  yield '- **A configured value** replaces a minimum of the audit in this review. It does not change the measure, and the minimum of the audit is shown next to it.';
   yield '- **Information** never counts in the technical result.';
   yield* legend(observed);
 }
 
 function* methodology(report: Report): Generator<string> {
-  yield `- **Colors:** resolved from the files of the theme, as VS Code ${code(report.vscode.version)} (commit ${code(report.vscode.commit.slice(0, 10))}) reads them, with its defaults and those of the extension. Another version can have other defaults.${report.strict ? ' In strict mode, a default counts only where a check says so.' : ''}`;
-  yield '- **Transparency:** a transparent color is composed on the one under it, at its default place. A highlighted line, a selection or a moved view can put another color under it.';
-  yield `- **Syntax:** each category is the color of one representative TextMate scope, and the semantic rules are measured ${report.strict ? 'too' : 'when the theme enables them'}. Real code has more scopes, and grammars differ.`;
-  yield `- **Terminal:** ${report.strict ? 'in strict mode, its text is measured as the theme sets it.' : `its text is measured after the minimum contrast of VS Code (${String(TERMINAL_MINIMUM_CONTRAST)} by default), except the selected text.`}`;
-  yield '- **Color vision:** the simulations are models of dichromacy, the complete forms of color blindness. They disagree with each other, and the closest result counts. The partial forms, which are more frequent, are not evaluated.';
-  yield `- **Minimums of this project:** the CIEDE2000 difference of ${String(MIN_DELTA_E_2000)} was chosen from the measures of one family of themes, not from a study of perception. [Where the minimums come from](${DOCUMENTATION}).`;
-  yield '- **Not covered:** tests with people, the rendering of a window, fonts and antialiasing, the settings of a user, other extensions, and what the extension changes when it runs.';
+  yield `- **Colors** are resolved statically, from the theme files, following how VS Code ${code(report.vscode.version)} (commit ${code(report.vscode.commit.slice(0, 10))}) reads them, with its defaults and those of the extension. Another version may have other defaults.${report.strict ? ' In strict mode, defaults count only for a few checks.' : ''}`;
+  yield '- **Transparent colors** are composed over the color behind them in their default place. A highlighted line, a selection or a moved view can put another color behind them.';
+  yield `- **Syntax colors** are those of one representative TextMate scope for each category, and those of the semantic rules${report.strict ? '' : ' when the theme enables them'}. Real code has more scopes, and grammars differ.`;
+  yield `- **Terminal text** is measured ${report.strict ? 'as the theme sets it, in strict mode' : `after the minimum contrast of VS Code (${String(TERMINAL_MINIMUM_CONTRAST)} by default), except for selected text`}.`;
+  yield '- **Color vision** is simulated with models of dichromacy, the complete forms of color blindness. The models disagree with one another, and the smallest difference counts. The partial forms, which are more common, are not evaluated.';
+  yield `- **Project-defined thresholds** are practical. The CIEDE2000 difference of ${String(MIN_DELTA_E_2000)} was chosen from measures on one family of themes, not from a perception study. See [where the minimums come from](${DOCUMENTATION}).`;
+  yield '- **Not covered:** testing with people, actual rendering, fonts and antialiasing, user settings, other extensions, and anything that the extension changes when it runs.';
 }
 
 // ----- The result of the engine, and how to get it again
@@ -185,7 +199,7 @@ function* technical(report: Report, details: ReportDetails, paths: Paths): Gener
   const exit = exitCode(report);
   const { themes, themesWithFailures, failures, unreadable } = report.summary;
   const parts = failureParts(report);
-  yield `The result that the same audit gives to a program, such as a CI. It counts every result below its applied minimum${report.strict ? ', and what strict mode asks for' : ''}. It is not a verdict on the theme.`;
+  yield `The result that the same audit gives to a program, such as a CI job. It counts the results that block under the current policy: those below their applied minimum${report.strict ? ', and what strict mode expects and does not find' : ''}. Exceptions of the configuration and information do not count. It is not a verdict on the quality of ${report.themes.length === 1 ? 'the theme' : 'the themes'}.`;
   yield '';
   yield `- **Status:** ${['PASS', 'FAIL', 'ERROR'][exit] ?? 'ERROR'}, exit code ${String(exit)}, the same for every profile.`;
   yield `- **Themes:** ${String(themes)}, ${String(themesWithFailures)} with failures, ${String(unreadable)} that cannot be read.`;
@@ -202,37 +216,55 @@ function shellWord(word: string): string | undefined {
   return /^[^'`\p{C}]+$/u.test(word) ? `'${word}'` : undefined;
 }
 
-function* reproducing(report: Report, details: ReportDetails, paths: Paths): Generator<string> {
-  const local = details.inputs.some(({ kind }) => kind !== 'open-vsx');
+/**
+ * Whether a published version can write this review: none before 0.2.2 has this profile, and a review of the sources
+ * before it has the number of the last release.
+ */
+function isReleased(report: Report): boolean {
+  const [major = 0, minor = 0, patch = 0] = report.tool.version.split(/[.+-]/).map(Number);
+  return major > 0 || minor > 2 || (minor === 2 && patch >= 2);
+}
+
+function* reproduce(report: Report, details: ReportDetails, paths: Paths): Generator<string> {
+  const local = details.inputs.filter(({ kind }) => kind !== 'open-vsx');
+  // Two files with the same name are in two folders
+  const names = details.inputs.map(({ name }) => paths.name(name));
+  const place = (i: number) => (names.filter((name) => name === names[i]).length > 1 ? `path/to/input-${String(i + 1)}` : 'path/to');
   const words = [
-    ...details.inputs.map(({ kind, name }) => (kind === 'open-vsx' ? name : `path/to/${paths.name(name)}`)),
+    ...details.inputs.map(({ kind, name }, i) => (kind === 'open-vsx' ? name : `${place(i)}/${names[i] ?? ''}`)),
     ...(report.strict ? ['--strict'] : []), ...(details.config === undefined ? [] : ['--config', `path/to/${paths.name(details.config)}`]),
   ].map(shellWord);
+  const released = isReleased(report);
+  if (!released) {
+    yield 'This review was written by a development version: no published version has `--profile maintainer` yet. These commands run from the sources of vscode-theme-audit.';
+    yield '';
+  }
   if (words.every((word) => word !== undefined)) {
-    const command = `npx vscode-theme-audit@${report.tool.version} ${words.join(' ')}`;
+    const command = `${released ? `npx vscode-theme-audit@${report.tool.version}` : 'node src/cli.ts'} ${words.join(' ')}`;
     yield '```sh';
     yield `${command} --profile maintainer > review.md`;
     yield `${command} --json > audit.json  # every measure, for a program`;
     yield '```';
     yield '';
+    yield `- The commands are written for a POSIX shell, such as bash or zsh. Quotes and redirections can differ in another one, such as PowerShell or cmd.exe.${local.length > 0 ? ' Replace `path/to` with the folder of the files.' : ''}`;
   } else {
-    yield `Run vscode-theme-audit ${code(report.tool.version)} on the same files, with \`--profile maintainer\`${report.strict ? ', `--strict`' : ''}${details.config === undefined ? '' : ', the same `--config`'}; \`--json\` instead of \`--profile maintainer\` gives every measure.`;
+    yield `A name in this audit cannot be written safely in a command. Run ${released ? `vscode-theme-audit ${code(report.tool.version)}` : 'the sources of vscode-theme-audit'} on the same files with \`--profile maintainer\`${report.strict ? ', `--strict`' : ''}${details.config === undefined ? '' : ', the same `--config`'}. \`--json\` instead of \`--profile maintainer\` gives every measure.`;
     yield '';
   }
-  if (local) yield '- Replace `path/to` with the folder where the files are. The same files are needed: a name or a version does not prove that they are.';
-  for (const { kind, name, sha256 } of details.inputs) {
-    if (kind === 'vsix') yield `- ${code(paths.name(name))}: SHA-256 \`${sha256 ?? ''}\`, of the whole \`.vsix\` file.`;
-    else if (kind === 'open-vsx') yield `- ${code(name)}: SHA-256 \`${sha256 ?? ''}\`, of the whole \`.vsix\` file that Open VSX gives for this version.`;
-    else yield `- ${code(paths.name(name))}: no fingerprint. One for a ${kind === 'theme file' ? 'file would not cover the ones that it includes, nor the extension' : 'folder depends on the files that it has'}.`;
+  for (const [i, { kind, name, sha256 }] of details.inputs.entries()) {
+    const shownName = code(kind === 'open-vsx' ? name : place(i) === 'path/to' ? names[i] ?? '' : `input-${String(i + 1)}/${names[i] ?? ''}`);
+    if (kind === 'vsix') yield `- ${shownName}: SHA-256 \`${sha256 ?? ''}\`, which covers the whole \`.vsix\` file.`;
+    else if (kind === 'open-vsx') yield `- ${shownName}: SHA-256 \`${sha256 ?? ''}\`, which covers the whole \`.vsix\` file that Open VSX serves for this version.`;
+    else yield `- ${shownName}: no fingerprint, because the hash of ${kind === 'theme file' ? 'this file would not cover the files that it includes, or its extension' : 'a folder depends on its content at that time'}. The same files are needed for the same review.`;
   }
-  if (report.themes.some(({ config }) => config !== undefined) && details.config === undefined) yield '- The configuration is the one of the extension, in its `.vscode-theme-audit.json`: the command finds it.';
-  yield '- The last digits of the measures in the JSON report can differ between versions of Node.js and systems.';
+  if (report.themes.some(({ config }) => config !== undefined) && details.config === undefined) yield '- The configuration is the `.vscode-theme-audit.json` of the extension, which the command finds by itself.';
+  yield '- In the JSON report, the last digits of the measures can differ between versions of Node.js and between systems.';
 }
 
 function* lines(report: Report, details: ReportDetails): Generator<string> {
   const paths = new Paths(report, details);
   const single = report.themes.length === 1;
-  const observed = report.themes.map((theme, i) => observedTheme(theme, details.themes[i], report));
+  const observed = report.themes.map((theme, i) => observedTheme(theme, details.themes[i], paths.files[i] ?? [], report));
   yield* identification(report, details, paths, observed);
   for (const [i, theme] of report.themes.entries()) yield* themePart(theme, i, observed[i], details.themes[i]?.error ?? theme.error ?? '', single);
   const sections: [string, string, Iterable<string>][] = [
@@ -240,7 +272,7 @@ function* lines(report: Report, details: ReportDetails): Generator<string> {
     ['understanding', 'Understanding the findings', understanding(report, observed.filter((theme) => theme !== undefined))],
     ['methodology', 'Methodology and limitations', methodology(report)],
     ['technical', 'Technical audit result', technical(report, details, paths)],
-    ['reproducing', 'Reproducing this review', reproducing(report, details, paths)],
+    ['reproduce', 'How to reproduce this review', reproduce(report, details, paths)],
   ];
   for (const [id, title, section] of sections) {
     yield '';

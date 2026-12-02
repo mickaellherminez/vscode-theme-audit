@@ -11,9 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 import { DISTINCT_PAIRS, auditWithDetails } from '../src/audit.ts';
 import type { Check } from '../src/audit.ts';
-import type { CheckDetails } from '../src/details.ts';
+import type { CheckDetails, KeySource, TracedColor } from '../src/details.ts';
 import { maintainerReport } from '../src/maintainer.ts';
 import { pairGroups, wouldFail } from '../src/presentation.ts';
+import { owner } from '../src/provenance.ts';
 import { auditInputsWithDetails } from '../src/report.ts';
 import type { AuditPathOptions, DetailedReport, ThemeReport } from '../src/report.ts';
 import { loadTheme } from '../src/theme.ts';
@@ -41,8 +42,8 @@ function review({ report, details }: DetailedReport): Review {
 
 const audit = async (file: string, options: Partial<AuditPathOptions> = {}) => review(await auditInputsWithDetails([file], { version: 'test', cwd: ROOT, ...options }));
 
-/** The review of a theme written in a file, without extension. */
-function observe(content: { colors?: Record<string, string>; [key: string]: unknown }, options: Partial<AuditPathOptions> = {}) {
+/** The review of a theme written in a file, without extension. An undefined color is not written. */
+function observe(content: { colors?: Record<string, string | undefined>; [key: string]: unknown }, options: Partial<AuditPathOptions> = {}) {
   const file = join(temp, String(written++), 'theme.json');
   mkdirSync(join(file, '..'));
   writeFileSync(file, JSON.stringify({ name: 'T', type: 'dark', ...content, colors: { 'editor.background': '#1E1E2E', 'editor.foreground': '#CDD6F4', ...content.colors } }));
@@ -126,12 +127,12 @@ test('the counts of the first part are those of the results, each kind apart, in
     const counts = new Map(rows(entry.part('At a glance'), 3).map(([name = '', total = '', parts = '']) => [name, { total: Number(total), parts: parts.split('<br>').map((part) => Number(/^\d+/.exec(part)?.[0] ?? 0)) }]));
     for (const [name, { total, parts }] of counts) assert.equal(parts.reduce((a, b) => a + b, 0), total, `${file}: ${name}`);
     const get = (start: string) => [...counts].find(([name]) => name.startsWith(start))?.[1];
-    const total = ['Contrast ratios', 'Color differences', 'Styles', 'Keys and rules'].reduce((sum, name) => sum + (get(name)?.total ?? 0), 0);
+    const total = ['Contrast ratios', 'Color differences', 'Styles', 'Required keys'].reduce((sum, name) => sum + (get(name)?.total ?? 0), 0);
     assert.equal(total, theme.checks?.length, file);
     const contrasts = kind(entry, 'contrast');
     assert.deepEqual(get('Contrast ratios')?.parts.slice(0, 2), [contrasts.filter((c) => c.status === 'pass').length, contrasts.filter(below).length]);
     assert.equal(get('Styles')?.parts[0], kind(entry, 'style').filter((c) => c.status === 'pass').length);
-    assert.equal(get('Pairs of colors')?.total, DISTINCT_PAIRS.length);
+    assert.equal(get('Color pairs')?.total, DISTINCT_PAIRS.length);
     assert.equal(get('Pair × vision')?.parts[1] ?? 0, theme.summary?.confused);
     // What the engine counts as failed is in these groups, and nowhere else
     const failed = contrasts.filter(below).length + kind(entry, 'difference').filter(below).length
@@ -152,47 +153,161 @@ test('what works well is measured, complete, and reaches its minimum', async () 
     for (const [, value, minimum] of part.matchAll(/(\d+\.\d+):1, for a minimum of (\d+(?:\.\d+)?):1/g)) assert.ok(Number(value) >= Number(minimum), part);
     // An area is complete only when each of its ratios reaches the minimum: none is below, ignored or without a color
     const complete = rows(entry.part('At a glance'), 5).filter((cells) => cells.slice(2).every((cell) => cell === '0')).map(([name]) => name);
-    assert.deepEqual(/reaches its minimum: ([^\n]+)\.\n/.exec(part)?.[1]?.split(/, | and /) ?? [], complete, file);
+    assert.deepEqual(/reaches its minimum in ([^\n]+)\.\n/.exec(part)?.[1]?.split(/, | and /) ?? [], complete, file);
   }
   // A main measure that does not reach its minimum is not there, nor a group with a pair below it, even ignored
   const dim = await observe({ colors: { 'editor.foreground': '#585B70', 'testing.iconPassed': '#A6E3A1', 'testing.iconFailed': '#A6E0A1' } });
-  assert.doesNotMatch(dim.part('What already works well'), /The text of the editor|The syntax colors on|passed and failed tests/);
+  assert.doesNotMatch(dim.part('What already works well'), /Editor text|Syntax colors on|Passed and failed tests/);
   const ignore = join(temp, 'ignore.json');
   writeFileSync(ignore, JSON.stringify({ ignore: [{ pair: ['test passed', 'test failed'], reason: 'r' }, { check: 'Editor: text / background', reason: 'r' }] }));
   const ignored = await observe({ colors: { 'editor.foreground': '#585B70', 'testing.iconPassed': '#A6E3A1', 'testing.iconFailed': '#A6E0A1' } }, { config: ignore });
-  assert.doesNotMatch(ignored.part('What already works well'), /The text of the editor|passed and failed tests/);
+  assert.doesNotMatch(ignored.part('What already works well'), /Editor text|Passed and failed tests/);
   // Strict mode measures few colors of this theme: the pairs that have none are not said to be distinct
   const strict = await audit(`${ORACLE}/dark.json`, { strict: true });
   assert.doesNotMatch(strict.part('What already works well'), /pairs|difference/);
-  assert.match(strict.part('Color distinction observations'), /\n37 pairs could not be measured, because one of the two colors is missing: nothing is known about them\.\n/);
+  assert.match(strict.part('Color distinction observations'), /\n37 pairs could not be measured, because one of the two colors is missing\. Nothing is known about them\.\n/);
   const bare = await observe({ colors: { 'editor.background': '#1E1E2E', 'editor.foreground': '#1F1F2F' } }, { strict: true });
-  assert.match(bare.part('What already works well'), /There is none here/);
+  assert.match(bare.part('What already works well'), /There are none here/);
 });
 
-test('each ratio is in the group of who gives its two colors, with a step that fits', async () => {
-  const entry = await observe({ colors: { 'editorLineNumber.foreground': '#585B70', 'activityBarBadge.background': '#89DCEB', 'sideBar.background': '#181825' } });
+/** The parts of the contrast opportunities, by the source of their colors, and the checks of one of them. */
+function groups(entry: Review) {
   const part = entry.part('Contrast opportunities');
   const group = (title: string) => part.split(`\n### ${title} (`)[1]?.split('\n### ')[0] ?? '';
-  const labels = (title: string) => rows(group(title), 2).flatMap(([check = '']) => names(check.split('<br>')[0]));
-  assert.ok(labels('Two colors of the theme').includes('Line numbers'));
-  assert.ok(labels('A color of the theme with a default').includes('activityBarBadge.foreground / activityBarBadge.background'));
-  assert.ok(labels('A color of the theme with a default').includes('Agent sessions: badges'), 'its default reads a color of the theme');
-  assert.ok(labels('Two defaults of VS Code').includes('input.placeholderForeground / input.background'));
-  // Every color of the last group is a default that reads no color of the theme
-  for (const [, colors = ''] of rows(group('Two defaults of VS Code'), 2)) assert.ok(!/set by|rule `/.test(colors), colors);
-  assert.match(group('Two defaults of VS Code'), /not a choice of its authors/);
-  for (const title of ['Two colors of the theme', 'A color of the theme with a default', 'Two defaults of VS Code']) assert.equal(group(title).split('**Suggested next step:**').length, 2, title);
+  return { group, labels: (title: string) => rows(group(title), 2).flatMap(([check = '']) => names(check.split('<br>')[0])) };
+}
+const THEME = 'Theme-defined colors';
+const MIXED = 'Theme colors combined with defaults';
+const DEFAULTS = 'Default-provided colors';
+
+test('each ratio is in the group of what its two colors come from, with a step that fits', async () => {
+  const entry = await observe({ colors: { 'editorLineNumber.foreground': '#585B70', 'activityBarBadge.background': '#89DCEB', 'sideBar.background': '#181825' } });
+  const { group, labels } = groups(entry);
+  assert.ok(labels(THEME).includes('Line numbers'));
+  assert.ok(labels(MIXED).includes('activityBarBadge.foreground / activityBarBadge.background'));
+  assert.ok(labels(MIXED).includes('Agent sessions: badges'), 'its default reads a color of the theme');
+  assert.ok(labels(DEFAULTS).includes('input.placeholderForeground / input.background'));
+  for (const title of [THEME, MIXED, DEFAULTS]) assert.equal(group(title).split('**Suggested next step:**').length, 2, title);
 });
 
-test('what several measures share does act on each of them: they change with the color of the key', async () => {
+test('a measure is given to the defaults alone only when no color of the theme has a part in it', async () => {
+  // The theme sets only the background of the editor: transparent defaults, text or background, are composed over it
+  const composed = groups(await observe({ colors: { 'editor.background': '#5A2A6E', 'editor.foreground': undefined } }));
+  for (const label of ['titleBar.inactiveForeground / titleBar.inactiveBackground', 'Merge: text / mergeEditor.change.background', 'Find: text / other matches']) {
+    assert.ok(composed.labels(MIXED).includes(label) && !composed.labels(DEFAULTS).includes(label), label);
+  }
+  assert.ok(composed.labels(DEFAULTS).includes('input.placeholderForeground / input.background'), 'a transparent default over a default');
+  assert.ok(!composed.group(DEFAULTS).includes('#5A2A6E'));
+  for (const [file, options] of CASES) {
+    const entry = await audit(file, options);
+    const checks = entry.theme.checks ?? [];
+    const details = entry.details.themes[0]?.audit?.checks ?? [];
+    for (const label of groups(entry).labels(DEFAULTS)) {
+      const sources = JSON.stringify(details[checks.findIndex((check) => check.label === label)]);
+      assert.doesNotMatch(sources, /"origin":"theme"|"kind":"(?:token|semantic)"/, `${file}: ${label}`);
+    }
+    for (const label of groups(entry).labels(THEME)) {
+      const sources = JSON.stringify(details[checks.findIndex((check) => check.label === label)]);
+      assert.doesNotMatch(sources, /"origin":"(?:default|derived|none)"|"kind":"(?:fallback|terminal)"/, `${file}: ${label}`);
+    }
+  }
+  const key = (name: string, origin: KeySource['origin'], reads?: TracedColor[]): TracedColor => ({ color: '#123456', source: { kind: 'key', key: name, origin, ...(reads ? { reads } : {}) } });
+  const [theme, preset] = [key('a', 'theme'), key('b', 'default')];
+  const color = '#123456';
+  const on = (kind: 'composed' | 'terminal', top: TracedColor, under: TracedColor): TracedColor => ({ color, source: kind === 'composed' ? { kind, color: top, on: under } : { kind, color: top, on: under, minimum: 4.5 } });
+  const rule: TracedColor = { color, source: { kind: 'token', scope: 's', rule: { index: 0, selector: 's' } } };
+  const cases: [string, TracedColor, ReturnType<typeof owner>][] = [
+    ['a key of the theme', theme, 'theme'], ['a default', preset, 'default'], ['a rule', rule, 'theme'], ['a default of the extension', { color, source: { kind: 'key', key: 'c', origin: 'default', contributed: true } }, 'default'],
+    ['a default that reads two keys, one of the theme', key('d', 'derived', [preset, theme]), 'mixed'], ['a default that reads two defaults', key('d', 'derived', [preset, preset]), 'default'],
+    ['a default through another one', key('d', 'derived', [key('e', 'derived', [theme])]), 'mixed'],
+    ['a transparent default over the theme', on('composed', preset, theme), 'mixed'], ['a transparent color of the theme over a default', on('composed', theme, preset), 'mixed'],
+    ['both of the theme', on('composed', theme, rule), 'theme'], ['both defaults', on('composed', preset, preset), 'default'],
+    ['a color of the theme that the terminal adjusts', on('terminal', theme, theme), 'mixed'], ['a default that it adjusts over the theme', on('terminal', preset, theme), 'mixed'], ['a default over a default', on('terminal', preset, preset), 'default'],
+    ['a scope without rule', { color, source: { kind: 'fallback', by: 'vscode', missing: { color: undefined, source: { kind: 'token', scope: 's' } }, used: theme } }, 'mixed'],
+  ];
+  for (const [name, traced, expected] of cases) assert.equal(owner(traced), expected, name);
+});
+
+test('the next step names a key of colors, or a rule, only where one gives the color', async () => {
+  const step = (text: string) => text.split('**Suggested next step:** ')[1]?.split('\n')[0] ?? '';
+  // Syntax only: the colors below the minimum come from rules, on a background of the theme
+  const rules = groups(await observe({ tokenColors: [{ scope: 'comment', settings: { foreground: '#45475A' } }], semanticHighlighting: true, semanticTokenColors: { parameter: '#45475A' } }));
+  assert.ok(rules.labels(THEME).includes('Token: comment') && rules.labels(THEME).includes('Semantic: parameter'));
+  assert.match(step(rules.group(THEME)), / These colors are set in `colors`, `tokenColors` and `semanticTokenColors`\.$|These colors are set in `tokenColors`, `colors` and `semanticTokenColors`\.$/);
+  const keys = groups(await observe({ colors: { 'editorLineNumber.foreground': '#585B70' } }));
+  assert.match(step(keys.group(THEME)), / These colors are set in `colors`\.$/);
+  // A scope without rule takes a rule, not a key of colors
+  const plain = await observe({ colors: { 'editor.foreground': '#585B70', 'editor.selectionBackground': '#313244' } });
+  const tokens = { ...plain, report: { ...plain.report, themes: [{ ...plain.theme, checks: (plain.theme.checks ?? []).filter((check) => check.label === 'Token: comment') }] } };
+  const index = (plain.theme.checks ?? []).findIndex((check) => check.label === 'Token: comment');
+  const [known] = plain.details.themes;
+  const detail = known?.audit?.checks[index];
+  assert.ok(known?.audit && detail);
+  const only = review({ report: tokens.report, details: { ...plain.details, themes: [{ ...known, audit: { ...known.audit, checks: [detail] } }] } });
+  assert.equal(step(groups(only).group(MIXED)), 'check whether the text color suits the scopes that no rule colors. A rule of `tokenColors` would give such a scope its own color.');
+});
+
+test('what was measured does not depend on the status nor on the exceptions', async () => {
+  const config = join(temp, 'not-measured.json');
+  // In strict mode: one ignored check without a color, one ignored below its minimum, and one that reaches it
+  writeFileSync(config, JSON.stringify({ ignore: [{ check: 'Cursor', reason: 'No color.' }, { check: 'Line numbers', reason: 'Dim.' }, { check: 'Editor: text / background', reason: 'Not needed.' }] }));
+  const entry = await observe({ colors: { 'editorLineNumber.foreground': '#585B70' } }, { strict: true, config });
+  const contrasts = kind(entry, 'contrast');
+  const of = (label: string) => contrasts.find((check) => check.label === label);
+  assert.deepEqual(['Cursor', 'Line numbers', 'Editor: text / background'].map((label) => [of(label)?.status, of(label)?.value === null, of(label)?.ignored !== undefined]), [['missing', true, true], ['fail', false, true], ['pass', false, true]]);
+  const measured = contrasts.filter((check) => check.value !== null).length;
+  const [, , parts = ''] = rows(entry.part('At a glance'), 3).find(([name]) => name === 'Contrast ratios') ?? [];
+  const reached = contrasts.filter((check) => check.status === 'pass').length;
+  assert.deepEqual(parts.split('<br>'), [
+    `${String(reached)} at or above the applied minimum`, `${String(measured - reached - 1)} below it`, '1 below it, ignored by the configuration',
+    `${String(contrasts.length - measured - 1)} not measured: the theme does not set a color`, '1 not measured, and ignored by the configuration',
+  ]);
+  assert.match(entry.part('Contrast opportunities'), new RegExp(`^\\n\\d+ of the ${String(measured)} measured contrast ratios|^\\nNone of the ${String(measured)} measured contrast ratios`));
+  assert.match(entry.part('Additional observations'), /\n {2}- `Line numbers` \(2\.\d+, minimum 4\.5\): Dim\.\n {2}- `Cursor`: No color\.(?:\n|$)/);
+  // The exception of a check that reaches its minimum changes nothing: it is not in the list, and still works well
+  assert.ok(!entry.part('Additional observations').includes('Not needed.'));
+  assert.ok(entry.part('What already works well').includes('- **Editor text:** 11.34:1'));
+  for (const [file, options] of CASES) {
+    const other = await audit(file, options);
+    const numbers = kind(other, 'contrast').filter((check) => check.value !== null).length;
+    const text = other.part('Contrast opportunities');
+    assert.ok(numbers === 0 ? text.includes('No contrast ratio was measured') : text.includes(` of the ${String(numbers)} measured contrast ratio`), file);
+  }
+});
+
+test('checks share a line only when they are the same measure, before any rounding', async () => {
+  const { report, details } = await auditInputsWithDetails([`${ORACLE}/hc-light.json`], { version: 'test', cwd: ROOT });
+  const [theme] = report.themes;
+  const known = details.themes[0]?.audit;
+  assert.ok(theme?.checks && known);
+  const line = (label: string) => rows(review({ report, details }).part('Contrast opportunities'), 2).map(([check = '']) => names(check.split('<br>')[0])).find((labels) => labels.includes(label));
+  const index = (label: string) => theme.checks?.findIndex((check) => check.label === label) ?? -1;
+  assert.equal(line('Token: comment selected')?.length, 14);
+  // A measure that differs after the decimals shown, another rule with the same value, and another file with the same name
+  const comment = theme.checks[index('Token: comment selected')];
+  assert.ok(comment?.value);
+  comment.value += 1e-9;
+  assert.deepEqual(line('Token: comment selected'), ['Token: comment selected']);
+  const keyword = known.checks[index('Token: keyword selected')];
+  assert.ok(keyword);
+  keyword.minimum = { ...keyword.minimum, reason: 'another reason' };
+  assert.deepEqual(line('Token: keyword selected'), ['Token: keyword selected']);
+  const string = known.checks[index('Token: string selected')];
+  assert.ok(string && 'colors' in string && string.colors[0].source.kind === 'key');
+  string.colors = [{ ...string.colors[0], source: { ...string.colors[0].source, file: 1 } }, string.colors[1]];
+  assert.deepEqual(line('Token: string selected'), ['Token: string selected']);
+  assert.equal(line('Token: number selected')?.length, 11);
+});
+
+test('a key that several measures use can change each of them', async () => {
   let tried = 0;
   for (const name of ['light', 'dark', 'hc-dark', 'hc-light']) {
     const file = join(ROOT, ORACLE, `${name}.json`);
     const entry = await audit(file);
     const failing = kind(entry, 'contrast').filter(below);
-    for (const line of entry.part('Contrast opportunities').split('\n').filter((l) => /^- `[^`]+` \(.*\): (?:the text or element of|behind) \d/.test(l))) {
+    for (const line of entry.part('Contrast opportunities').split('\n').filter((l) => /^- `[^`]+` \(.*\): (?:text or element|background) in \d/.test(l))) {
       const key = names(line)[0] ?? '';
-      const [top, under] = [/the text or element of (\d+)/, /\bbehind (\d+)/].map((role) => Number(role.exec(line)?.[1] ?? 0));
+      const [top, under] = [/text or element in (\d+)/, /background in (\d+)/].map((role) => Number(role.exec(line)?.[1] ?? 0));
       const before = loadTheme(file);
       const changed = auditWithDetails({ ...before, colors: { ...before.colors, [key]: '#12B8A6' } }, entry.theme.uiTheme).audit;
       const moved = (i: 0 | 1) => failing.filter((check) => changed.checks.find((c) => c.label === check.label)?.colors?.[i] !== check.colors?.[i]).length;
@@ -208,7 +323,7 @@ test('the same two colors from other sources are said to have nothing in common 
   const part = entry.part('Contrast opportunities');
   const line = part.split('\n').find((l) => l.startsWith('- `#585B70` on `#181825`: '));
   assert.ok(line && names(line).includes('statusBar.foreground / statusBar.background') && names(line).includes('titleBar.activeForeground / titleBar.activeBackground'));
-  assert.match(part, /not all from the same sources\. A change for one may leave the others as they are:\n/);
+  assert.match(part, /not all from the same sources, so a change for one may leave the others as they are:\n/);
   // Each has its own line, with its own keys
   for (const key of ['statusBar', 'titleBar']) assert.ok(rows(part, 2).some(([check, colors]) => check?.startsWith(`\`${key}.`) && names(colors).filter((name) => name.startsWith(key)).length === 2));
 });
@@ -221,8 +336,8 @@ test('two categories have one source when one rule colors both, or none, and not
     ],
   });
   const part = entry.part('Color distinction observations');
-  assert.match(part, /\n- \*\*keyword and function\*\* have one color, `#CBA6F7`: rule `keyword` of `tokenColors`, “Words” colors them all\. Their difference is 0 in normal vision and in each simulation, for this pair: `keyword \/ function`\.\n/);
-  assert.match(part, /\n- \*\*class, comment and variable\*\* have one color, `#CDD6F4`: no rule of `tokenColors` colors them, so VS Code gives them the text color, `editor\.foreground` \(set by the theme\)\. .*, for these 3 pairs: /);
+  assert.match(part, /\n- \*\*keyword and function\*\* have the same color, `#CBA6F7`: they share the rule `keyword` of `tokenColors`, “Words”\. Their difference is 0 in normal vision and in each simulation, for this pair: `keyword \/ function`\.\n/);
+  assert.match(part, /\n- \*\*class, comment and variable\*\* have the same color, `#CDD6F4`: no rule of `tokenColors` colors them, so VS Code uses the text color, `editor\.foreground` \(set by the theme\)\. .*, for these 3 pairs: /);
   const row = rows(part, 5).find(([pair]) => names(pair)[0] === 'string / number');
   assert.equal(row?.[0], '`string / number`<br>`#A6E3A1` rule `string` of `tokenColors`<br>`#A6E3A1` rule `constant.numeric` of `tokenColors`');
   // An exception for one vision keeps the pair in the table, with its other results
@@ -246,7 +361,7 @@ test('a test result shows the colors of each vision when the place measured chan
   result.status = 'fail';
   audited.distinctions[index] = { ...detail, colors: [{ color: '#123456', source: { kind: 'key', key: 'other.place', origin: 'default' } }, detail.colors[1]] };
   const row = rows(review({ report, details }).part('Color distinction observations'), 5).find(([pair]) => names(pair)[0] === 'test passed / test failed');
-  assert.match(row?.[0] ?? '', /<br>In normal vision, protanopia and deuteranopia:<br>.*<br>In tritanopia:<br>`#123456` `other\.place` \(default of VS Code\)<br>/);
+  assert.match(row?.[0] ?? '', /<br>In normal vision, protanopia and deuteranopia:<br>.*<br>In tritanopia:<br>`#123456` `other\.place` \(VS Code default\)<br>/);
 });
 
 test('each minimum says what it refers to, and a configured one what it replaces', async () => {
@@ -255,30 +370,30 @@ test('each minimum says what it refers to, and a configured one what it replaces
   const part = entry.part('Contrast opportunities');
   assert.match(line(part, 'Line numbers') ?? '', /, minimum 4\.5:1<br>WCAG 1\.4\.3$/);
   assert.match(line(part, 'Cursor') ?? '', /, minimum 3:1<br>WCAG 1\.4\.11$/);
-  assert.match(line(part, 'gitDecoration.ignoredResourceForeground / sideBar.background') ?? '', /, minimum 3:1<br>rule of this project$/);
+  assert.match(line(part, 'gitDecoration.ignoredResourceForeground / sideBar.background') ?? '', /, minimum 3:1<br>project rule$/);
   const understanding = entry.part('Understanding the findings');
   assert.match(understanding, /\n- \*\*3:\*\* WCAG 1\.4\.11 Non-text Contrast, level AA: indicator, border, icon or line\.\n/);
-  assert.match(understanding, /\n- \*\*3:\*\* rule of this project: the name of a file that Git ignores, lower than for another text\. No written reason was found for this value\.\n/);
+  assert.match(understanding, /\n- \*\*3:\*\* project rule: the name of a file that Git ignores, lower than for another text\. No written reason was found for this value\.\n/);
   // Adaptive precision, as in the other reports: 4.318 under 4.32
   const configured = await audit(`${ORACLE}/dark.json`, { config: `${FIXTURES}/precision.json` });
   assert.equal(line(configured.part('Contrast opportunities'), 'Line numbers'), '`Line numbers`<br>Editor: **4.318:1**, minimum 4.32:1<br>set by the configuration; the audit uses 4.5:1, WCAG 1.4.3');
   assert.match(configured.part('Color distinction observations'), /applies a minimum CIEDE2000 difference of 7\.37, set by the configuration instead of 7\. /);
   const contrast = await audit(`${ORACLE}/hc-light.json`);
-  assert.match(line(contrast.part('Contrast opportunities'), 'Active line number') ?? '', /, minimum 7:1<br>WCAG 1\.4\.6, choice of this project$/);
-  assert.match(contrast.part('Understanding the findings'), /\n- \*\*7:\*\* rule of this project, with the value of WCAG 1\.4\.6 Contrast \(Enhanced\), level AAA: the audit asks for enhanced contrast for the text of high contrast themes\.\n/);
+  assert.match(line(contrast.part('Contrast opportunities'), 'Active line number') ?? '', /, minimum 7:1<br>WCAG 1\.4\.6, project choice$/);
+  assert.match(contrast.part('Understanding the findings'), /\n- \*\*7:\*\* project choice, with the value of WCAG 1\.4\.6 Contrast \(Enhanced\), level AAA: the audit asks for enhanced contrast for the text of high contrast themes\.\n/);
   // The same measure of the same two keys is one line, with every check that has it
   assert.equal(names(rows(contrast.part('Contrast opportunities'), 2).find(([check]) => check?.includes('`Token: comment selected`'))?.[0]?.split('<br>')[0]).length, 14);
 });
 
 test('styles, missing colors, exceptions and color differences are apart, each result once', async () => {
   const general = (await audit(`${ORACLE}/dark.json`, { config: CONFIG })).part('Additional observations');
-  assert.match(general, /\n- \*\*Styles not given by the theme \(7\):\*\* `Style \(WCAG 1\.4\.1\): comment in italic`, .* It asks for none of these styles: /);
+  assert.match(general, /\n- \*\*Styles not set by the theme \(7\):\*\* `Style \(WCAG 1\.4\.1\): comment in italic`, .* It requires none of these styles: /);
   assert.match(general, /\n- \*\*Colors not resolved within the scope of the audit \(8\):\*\* /);
-  assert.match(general, /\n- \*\*Syntax pairs below 7 without any color \(21\):\*\* `keyword \/ function` 0\.0, /);
+  assert.match(general, /\n- \*\*Syntax color distinctions below 7 under simulated achromatopsia \(21\):\*\* `keyword \/ function` 0\.0, /);
   assert.match(general, /\n- \*\*Ignored by the configuration \(2\),\*\* with the reason that it gives:\n {2}- `Line numbers` \(4\.32, minimum 4\.5\): A failing check, ignored in one theme\.\n {2}- `keyword \/ function` \(normal vision 0\.0\): A failing pair, /);
   const colors = { '365DayNight.statusBarButton': '#CDD6F0', 'statusBar.foreground': '#CDD6F4', 'statusBar.background': '#11111B' };
   const strict = await observe({ colors }, { strict: true });
-  assert.match(strict.part('Additional observations'), /\n- \*\*A color difference asked by strict mode:\*\* `Status bar button distinct from the status bar text` has a CIE76 difference of \d+\.\d, for a minimum of 15 \(rule of strict mode\), between `#CDD6F0` .* It is not a contrast ratio\.\n/);
+  assert.match(strict.part('Additional observations'), /\n- \*\*A color difference that strict mode expects:\*\* `Status bar button distinct from the status bar text` has a CIE76 difference of \d+\.\d, for a minimum of 15 \(strict mode rule\), between `#CDD6F0` .* It is not a contrast ratio\.\n/);
   assert.ok(!strict.part('Contrast opportunities').includes('Status bar button distinct'), 'a color difference is not a contrast ratio');
   // Strict mode: each key, scope and rule that the theme does not give, once, and none that it gives
   const missing = (title: string) => names(strict.part('Additional observations').split('\n').find((line) => line.startsWith(`- **${title}`))?.split(':** ')[1]?.split('. ')[0]);
@@ -286,7 +401,7 @@ test('styles, missing colors, exceptions and color differences are apart, each r
   assert.deepEqual(keys, [...new Set(keys)].sort());
   assert.ok(keys.includes('testing.iconPassed') && keys.includes('editorLineNumber.foreground') && Object.keys(colors).every((key) => !keys.includes(key)));
   assert.ok(missing('Scopes that no rule of `tokenColors` colors').includes('constant.numeric'));
-  assert.ok(missing('Rules of `semanticTokenColors` that are not there').includes('parameter'));
+  assert.ok(missing('Rules of `semanticTokenColors` not set by the theme').includes('parameter'));
   for (const [file, options] of CASES) {
     const entry = await audit(file, options);
     const part = entry.part('Additional observations');
@@ -308,7 +423,7 @@ test('the review neither judges nor promises', async () => {
     const { text } = await audit(file, options);
     // Without the names of the checks, keys and pairs, such as `error / warning`, nor the one of the test results, the
     // technical part, and the reasons of a configuration
-    const words = text.split('\n## ').filter((part) => !part.startsWith('Technical audit result')).join('\n').split('\n').filter((line) => !line.startsWith('  - ')).join('\n').replace(/`[^`]*`|passed and failed tests/g, '');
+    const words = text.split('\n## ').filter((part) => !part.startsWith('Technical audit result')).join('\n').split('\n').filter((line) => !line.startsWith('  - ')).join('\n').replace(/`[^`]*`|Passed and failed tests/g, '');
     assert.doesNotMatch(words, /\b(?:scores?|severe|severity|critical|serious|bad|poor|wrong|error|violat\w*|inaccessible|must fix|should|fail(?:s|ed|ure|ures)?|guarantee\w*|compliant|fix(?:es)?|confused|illegible|unreadable)\b/i, file);
     assert.doesNotMatch(words, /\d\s?%/);
   }

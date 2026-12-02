@@ -3,7 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { DISTINCT_PAIRS, MIN_DELTA_E_2000, auditVariety, auditWithDetails, isFailure, varietyFailures } from './audit.ts';
@@ -13,6 +13,7 @@ import { DEFAULT_THRESHOLDS, applyConfig, exceptionName, findConfig, loadConfig,
 import type { Config, ExceptionUse, Thresholds } from './config.ts';
 import type { ColorRegistry } from './colors.ts';
 import type { ExtensionIdentity, InputDetails, ReportDetails, ThemeDetails } from './details.ts';
+import { withoutFolders } from './paths.ts';
 import { downloadOpenVsx, isOpenVsxInput, openVsxLabel, parseOpenVsxInput } from './open-vsx.ts';
 import { achromatopsiaSummary, checkCounts, checkSummary, failureParts, formatMeasure, pairCounts, pairGroups, pairSummary, wouldFail } from './presentation.ts';
 import type { Fetcher } from './open-vsx.ts';
@@ -169,13 +170,6 @@ function fileTarget(file: string, show: Display, warnings: string[]): Target {
   return target;
 }
 
-/** A message without the folders of this computer: what was audited, the one where the command runs, and the home. */
-function withoutFolders(message: string, folders: readonly string[]): string {
-  let result = message;
-  for (const folder of [...folders, homedir()]) if (folder.length > 1) result = result.replaceAll(`${folder}${sep}`, '');
-  return result;
-}
-
 function summarize(audit: ThemeAudit, strict: boolean): ThemeSummary {
   return {
     checks: audit.checks.length,
@@ -328,7 +322,7 @@ function auditEntries(entries: readonly Entry[], options: AuditPathOptions, cwd:
       } catch (error) {
         if (!(error instanceof ThemeError)) throw error;
         entry.error = error.message.startsWith(`${target.file}: `) ? error.message.slice(target.file.length + 2) : error.message;
-        known.error = withoutFolders(entry.error, [isFolder ? absolute : dirname(absolute), cwd]);
+        known.error = withoutFolders(entry.error, isFolder ? absolute : dirname(absolute), [error.file, target.file]);
         continue;
       }
       entry.warnings.push(...theme.warnings.map((w) => warningText(w, show)));

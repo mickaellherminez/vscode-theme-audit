@@ -9,14 +9,14 @@ export const count = (n: number, one: string, many = `${one}s`) => `${String(n)}
 /** `a`, `a and b`, `a, b and c`. */
 export const list = (items: readonly string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
 /** A key, a selector, a label or a color as code when nothing in it can end the code or the cell; otherwise as inert text. */
-export const code = (value: string) => (/^[\w.+*:#>,()/ -]+$/.test(value) && value.trim() !== '' ? `\`${value}\`` : text(value));
+export const code = (value: string) => (/^[\w.+*:#>,()/@ -]+$/.test(value) && value.trim() !== '' ? `\`${value}\`` : text(value));
 /**
  * A name or a sentence of a theme as it is, when it has only letters, digits and common punctuation, which Markdown
  * leaves alone; otherwise as inert text. Not for the start of a line: `1. Name` would be a list.
  */
 export const prose = (value: string) => (/^(?!\d+[.)])[\p{L}\p{N}][\p{L}\p{N} .,:;()'"+%=?!/-]*$/u.test(value) && !/www\.|\/\/|\bGH-\d/i.test(value) ? value : text(value));
-/** The name of a file, without its folder. */
-const fileName = (files: readonly string[], file: number) => code(files[file]?.split('/').at(-1) ?? '');
+/** The name of a file of the theme, among `files`, where each name is different. */
+const fileName = (files: readonly string[], file: number) => code(files[file] ?? '');
 
 // ----- Colors
 
@@ -29,15 +29,15 @@ export function keyOrigin(source: KeySource, files: readonly string[]): string {
     case 'default':
     case 'derived': {
       const reads = (source.reads ?? []).filter((read) => read.color !== undefined);
-      const from = source.contributed ? 'default of the extension' : 'default of VS Code';
-      return reads.length === 0 ? from : `${from} that reads ${list(reads.map((read) => describe(read, files)))}`;
+      const from = source.contributed ? 'extension default' : 'VS Code default';
+      return reads.length === 0 ? from : `${from}, which reads ${list(reads.map((read) => describe(read, files)))}`;
     }
     case 'none': return 'no color';
     case 'unset': return 'not set by the theme';
   }
 }
 
-/** The source of a color, such as `badge.background` (default of VS Code). */
+/** The source of a color, such as `badge.background` (VS Code default). */
 export function describe({ source }: TracedColor, files: readonly string[]): string {
   switch (source.kind) {
     case 'key': return `${code(source.key)} (${keyOrigin(source, files)})`;
@@ -50,8 +50,11 @@ export function describe({ source }: TracedColor, files: readonly string[]): str
     case 'fallback': return source.missing.source.kind === 'token'
       ? `${describe(source.missing, files)}, so the text color, ${describe(source.used, files)}`
       : `${describe(source.missing, files)}, so ${source.by === 'vscode' ? 'VS Code shows' : 'the audit reads'} ${describe(source.used, files)}`;
-    case 'composed': return `${describe(source.color, files)}, transparent (${code(source.color.color ?? '')}) on ${code(source.on.color ?? 'no color')}`;
-    case 'terminal': return `${describe(source.color, files)}, moved by the terminal from ${code(source.color.color ?? '')}`;
+    case 'composed': {
+      const under = asked(source.on);
+      return `${describe(source.color, files)}, transparent (${code(source.color.color ?? '')}) over ${code(source.on.color ?? 'no color')}${under === undefined ? '' : ` (${code(under)})`}`;
+    }
+    case 'terminal': return `${describe(source.color, files)}, adjusted by the terminal from ${code(source.color.color ?? '')}`;
   }
 }
 
@@ -94,19 +97,58 @@ export function root(color: TracedColor): Root {
 }
 
 /**
- * Who gives a color: the theme, in a key or a rule; a default that reads a color of the theme, or that VS Code shows in
- * its place (`derived`); or a default that reads none.
+ * Who gives the color measured. `theme`: the theme only, in keys or rules. `default`: defaults of VS Code or of the
+ * extension only, which read no color of the theme. `mixed`: both have a part in it, or may have one: a default that
+ * reads a color of the theme, among others; a key or a rule that the theme leaves out, whose color comes from another
+ * one; a transparent color over another one; a color of the theme that the terminal adjusts.
  */
-export function owner({ source }: TracedColor): 'theme' | 'derived' | 'default' {
-  const reads = (read: TracedColor): boolean => owner(read) !== 'default';
+export function owner({ source }: TracedColor): 'theme' | 'mixed' | 'default' {
+  const both = (a: TracedColor, b: TracedColor) => (owner(a) === owner(b) ? owner(a) : 'mixed');
   switch (source.kind) {
-    case 'key': return source.origin === 'theme' ? 'theme' : (source.reads ?? []).some(reads) ? 'derived' : 'default';
+    case 'key': return source.origin === 'theme' ? 'theme' : (source.reads ?? []).some((read) => owner(read) !== 'default') ? 'mixed' : 'default';
     case 'token':
     case 'semantic': return 'theme';
-    case 'fallback': return owner(source.used) === 'default' ? 'default' : 'derived';
-    case 'composed':
-    case 'terminal': return owner(source.color);
+    case 'fallback': return owner(source.used) === 'default' ? 'default' : 'mixed';
+    case 'composed': return both(source.color, source.on);
+    case 'terminal': return both(source.color, source.on) === 'default' ? 'default' : 'mixed';
   }
+}
+
+/** What the maintainers could write to give a color themselves, for each place where it comes from. */
+export interface Levers {
+  /** Where the theme sets a part of it: `colors`, `tokenColors`, `semanticTokenColors`. */
+  set: Set<string>;
+  /** It has a key that the theme leaves out. */
+  key: boolean;
+  /** It is the one of a scope that no rule colors. */
+  scope: boolean;
+}
+
+export function levers(colors: readonly TracedColor[]): Levers {
+  const result: Levers = { set: new Set(), key: false, scope: false };
+  const visit = ({ source }: TracedColor): void => {
+    switch (source.kind) {
+      case 'key':
+        if (source.origin === 'theme') result.set.add('`colors`');
+        else result.key = true;
+        break;
+      case 'token':
+        if (source.rule) result.set.add('`tokenColors`');
+        else result.scope = true;
+        break;
+      case 'semantic': result.set.add('`semanticTokenColors`'); break;
+      case 'fallback':
+        visit(source.missing);
+        visit(source.used);
+        break;
+      case 'composed':
+      case 'terminal':
+        visit(source.color);
+        break;
+    }
+  };
+  colors.forEach(visit);
+  return result;
 }
 
 /** What each kind of source means for a change, only for the sources that these colors have. */
@@ -132,25 +174,25 @@ export function meanings(colors: readonly TracedColor[]): string[] {
   };
   colors.forEach(visit);
   const all: [string, string][] = [
-    ['theme', '**Set by the theme:** the value is in the file of the theme, or in one that it includes.'],
-    ['default', '**Default of VS Code or of the extension:** the theme leaves this key out. A value in its `colors` would replace the default.'],
-    ['derived', '**Default that reads other keys:** it may change with them. A value for the key itself would replace it.'],
-    ['fallback', '**A key without a color:** the color comes from another key. A value for the first one would be used instead.'],
-    ['token', '**Rule of `tokenColors`:** the one that gives this color, which may be less specific than another rule for the same scope.'],
+    ['theme', '**Set by the theme:** the value is in the theme file, or in a file that it includes.'],
+    ['default', '**VS Code default, or extension default:** the theme leaves this key out. A value in its `colors` would be used instead of the default.'],
+    ['derived', '**Default that reads other keys:** it may change when they do, but not every key that it reads necessarily counts. A value for the key itself would be used instead.'],
+    ['fallback', '**A key with no color:** the color comes from another key. A value for the first one would be used instead.'],
+    ['token', '**Rule of `tokenColors`:** the rule that gives this color. It may be less specific than another rule for the same scope.'],
     ['semantic', '**Rule of `semanticTokenColors`:** used when semantic highlighting is on.'],
-    ['no rule', '**No rule:** a rule of `tokenColors` for this scope would give it a color of its own.'],
-    ['composed', '**Transparent:** the color measured depends on the one under it too.'],
-    ['terminal', '**Moved by the terminal:** VS Code changes the text of the terminal to reach a contrast of 4.5, by default. A user can change this setting.'],
+    ['no rule', '**No rule:** the scope has the text color. A rule of `tokenColors` would give it a color of its own.'],
+    ['composed', '**Transparent:** the color measured also depends on the color under it.'],
+    ['terminal', '**Adjusted by the terminal:** VS Code changes terminal text to reach a contrast of 4.5 by default, a setting that a user can change.'],
   ];
   return all.filter(([kind]) => kinds.has(kind)).map(([, meaning]) => `- ${meaning}`);
 }
 
 // ----- Minimums
 
-const CHOICES: Record<Minimum['policy'], string> = { wcag: '', project: 'choice of this project', strict: 'rule of strict mode', information: 'information' };
-const RULES: Record<Minimum['policy'], string> = { wcag: '', project: 'rule of this project', strict: 'rule of strict mode', information: 'information' };
+const CHOICES: Record<Minimum['policy'], string> = { wcag: '', project: 'project choice', strict: 'strict mode rule', information: 'information' };
+const RULES: Record<Minimum['policy'], string> = { wcag: '', project: 'project rule', strict: 'strict mode rule', information: 'information' };
 
-/** What a minimum refers to: `WCAG 1.4.3`, `WCAG 1.4.6, choice of this project`, `rule of this project`. */
+/** What a minimum refers to: `WCAG 1.4.3`, `WCAG 1.4.6, project choice`, `project rule`. */
 export function reference({ policy, criterion }: Minimum): string {
   if (criterion === undefined) return RULES[policy];
   return policy === 'wcag' ? `WCAG ${criterion}` : `WCAG ${criterion}, ${CHOICES[policy]}`;
@@ -160,7 +202,7 @@ export function reference({ policy, criterion }: Minimum): string {
 export function minimums(used: ReadonlySet<Minimum>): string[] {
   return [...used].map(({ value, criterion, policy, reason, undocumented }) => {
     const criterionName = criterion === undefined ? undefined : `${criterion} ${CRITERIA[criterion].name}, level ${CRITERIA[criterion].level}`;
-    const what = policy === 'wcag' ? `WCAG ${criterionName ?? ''}: ${reason}` : `${RULES[policy]}${criterionName === undefined ? '' : `, with the value of WCAG ${criterionName}`}: ${reason}`;
+    const what = policy === 'wcag' ? `WCAG ${criterionName ?? ''}: ${reason}` : `${criterionName === undefined ? RULES[policy] : `${CHOICES[policy]}, with the value of WCAG ${criterionName}`}: ${reason}`;
     return `- **${String(value)}:** ${what}.${undocumented ? ' No written reason was found for this value.' : ''}`;
   });
 }
