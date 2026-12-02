@@ -367,7 +367,9 @@ test('the text of themes, warnings, errors and configurations stays inert in Mar
   assert.ok(maintainerReport(report, details).includes('\n## 1. One Dark: Pro (C/C++) 2.0 (dark)\n'));
   // An address would be a link in an issue
   readable.label = 'See https://example.com';
-  assert.ok(!maintainerReport(report, details).includes('https://example.com'));
+  const address = maintainerReport(report, details);
+  assert.ok(address.includes('\n## 1. See https&#58;&#47;&#47;example&#46;com (dark)\n'));
+  assert.doesNotMatch(address, /See https:/);
 });
 
 test('the example of the documentation is the review that the command gives', async () => {

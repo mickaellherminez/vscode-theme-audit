@@ -42,7 +42,9 @@ class Paths {
       const input = details.inputs[known?.input ?? 0];
       const inside = (path: string) => {
         if (input?.kind === 'theme file' || !input) return baseName(path);
-        return insideOrName(path, input.name).replace(input.kind === 'extension folder' ? /^$/ : /^extension\//, '');
+        const file = insideOrName(path, input.name);
+        // A .vsix has the extension in its own folder
+        return input.kind === 'extension folder' ? file : file.replace(/^extension\//, '');
       };
       this.themes.push(inside(theme.file));
       // The last names, or the paths inside the extension when two files have the same one
