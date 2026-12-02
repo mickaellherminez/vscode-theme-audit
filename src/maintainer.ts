@@ -17,7 +17,8 @@ import type { Report, ThemeReport, VarietyReport } from './report.ts';
 
 const TYPES: Record<string, string> = { vs: 'light', 'vs-dark': 'dark', 'hc-black': 'high contrast dark', 'hc-light': 'high contrast light' };
 const themeType = (uiTheme: string) => TYPES[uiTheme] ?? text(uiTheme);
-const DOCUMENTATION = 'https://github.com/mickaellherminez/vscode-theme-audit/blob/main/docs/checks.md#where-the-minimums-come-from';
+/** Where the minimums come from, as the version that wrote the review documents it: a later one may change them. */
+const documentation = (report: Report) => `https://github.com/mickaellherminez/vscode-theme-audit/blob/${isReleased(report) ? `v${report.tool.version}` : 'main'}/docs/checks.md#where-the-minimums-come-from`;
 
 /** Each name once: the second one with the same name has its number after it. */
 function different(names: readonly string[], number: (i: number) => string): string[] {
@@ -176,7 +177,7 @@ function* understanding(report: Report, observed: readonly ObservedTheme[]): Gen
   const { text: textMinimum, nonText, enhancedText } = DEFAULT_THRESHOLDS;
   yield '- **A measure** is a calculation on two colors: a WCAG 2 contrast ratio, from 1:1 to 21:1, or a color difference. It does not depend on the minimum that it is compared with.';
   yield `- **A WCAG reference** is the success criterion whose value the audit uses: ${String(textMinimum)}:1 for text (1.4.3, level AA), ${String(nonText)}:1 for indicators, borders, icons and lines (1.4.11, level AA), ${String(enhancedText)}:1 for enhanced contrast (1.4.6, level AAA). Whether each criterion applies to each part of VS Code was not studied: a measure below one of these values does not establish non-conformance with WCAG.`;
-  yield `- **Project-defined thresholds** are not WCAG requirements. Applying ${String(enhancedText)}:1 to the text of high contrast themes is a project choice. The minimums for selections and the CIEDE2000 difference of ${String(report.minimumDeltaE2000)} are project rules, and for some of them, [no written reason was found](${DOCUMENTATION}).`;
+  yield `- **Project-defined thresholds** are not WCAG requirements. Applying ${String(enhancedText)}:1 to the text of high contrast themes is a project choice. The minimums for selections and the CIEDE2000 difference of ${String(report.minimumDeltaE2000)} are project rules, and for some of them, [no written reason was found](${documentation(report)}).`;
   yield '- **A strict mode rule** comes from 365 Day & Night, the themes that this audit was first written for. Strict mode expects more than general mode, including things that only these themes need.';
   yield '- **A configured value** replaces a minimum of the audit in this review. It does not change the measure, and the minimum of the audit is shown next to it.';
   yield '- **Information** never counts in the technical result.';
@@ -189,7 +190,7 @@ function* methodology(report: Report): Generator<string> {
   yield `- **Syntax colors** are those of one representative TextMate scope for each category, and those of the semantic rules${report.strict ? '' : ' when the theme enables them'}. Real code has more scopes, and grammars differ.`;
   yield `- **Terminal text** is measured ${report.strict ? 'as the theme sets it, in strict mode' : `after the minimum contrast of VS Code (${String(TERMINAL_MINIMUM_CONTRAST)} by default), except for selected text`}.`;
   yield '- **Color vision** is simulated with models of dichromacy, the complete forms of color blindness. The models disagree with one another, and the smallest difference counts. The partial forms, which are more common, are not evaluated.';
-  yield `- **Project-defined thresholds** are practical. The CIEDE2000 difference of ${String(MIN_DELTA_E_2000)} was chosen from measures on one family of themes, not from a perception study. See [where the minimums come from](${DOCUMENTATION}).`;
+  yield `- **Project-defined thresholds** are practical. The CIEDE2000 difference of ${String(MIN_DELTA_E_2000)} was chosen from measures on one family of themes, not from a perception study. See [where the minimums come from](${documentation(report)}).`;
   yield '- **Not covered:** testing with people, actual rendering, fonts and antialiasing, user settings, other extensions, and anything that the extension changes when it runs.';
 }
 

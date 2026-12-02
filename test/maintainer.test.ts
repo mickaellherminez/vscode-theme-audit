@@ -242,18 +242,22 @@ test('the commands name a version that has this profile, or say that none is pub
     if (inputs) details.inputs = inputs;
     return maintainerReport(report, details);
   };
+  // The method is the one of the version that wrote the review, at its tag
+  const method = (out: string) => [...new Set([...out.matchAll(/\/blob\/([^/]+)\/docs\/checks\.md#where-the-minimums-come-from\)/g)].map((match) => match[1]))];
   for (const version of ['0.2.1', '0.1.0', 'test']) {
     const out = await review(version);
     assert.ok(out.includes(`\n- **Audited with:** a development version of vscode-theme-audit, after \`${version}\`, and the colors`), version);
     assert.ok(out.includes('\nThis review was written by a development version: no published version has `--profile maintainer` yet.'), version);
     assert.deepEqual(commands(out).map(({ tool }) => tool), ['node src/cli.ts', 'node src/cli.ts']);
     assert.ok(!out.includes('npx'), version);
+    assert.deepEqual(method(out), ['main'], version);
   }
   for (const version of ['0.2.2', '0.2.10', '0.3.0', '1.0.0']) {
     const out = await review(version);
     assert.ok(out.includes(`\n- **Audited with:** vscode-theme-audit \`${version}\` and the colors`), version);
     assert.deepEqual(commands(out).map(({ tool }) => tool), [`npx vscode-theme-audit@${version}`, `npx vscode-theme-audit@${version}`]);
     assert.ok(!out.includes('development version'), version);
+    assert.deepEqual(method(out), [`v${version}`]);
   }
   // Open VSX: the version found, even when the command did not give one
   const openVsx = await review('0.2.2', [{ kind: 'open-vsx', name: 'open-vsx:someone.theme@1.2.3', sha256: 'abc' }]);
