@@ -5699,6 +5699,11 @@ function fileTarget(file, show, warnings) {
   else target.warnings.push(`${show(file)}: no extension declares this theme and its 'type' is missing or unknown: audited as dark (vs-dark), as VS Code shows it`);
   return target;
 }
+function withoutFolders(message, folders) {
+  let result = message;
+  for (const folder of [...folders, (0, import_node_os.homedir)()]) if (folder.length > 1) result = result.replaceAll(`${folder}${import_node_path5.sep}`, "");
+  return result;
+}
 function summarize(audit, strict) {
   return {
     checks: audit.checks.length,
@@ -5763,6 +5768,7 @@ function auditEntries(entries, options2, cwd) {
   const configs = /* @__PURE__ */ new Map();
   const given = options2.config === void 0 ? void 0 : (0, import_node_path5.resolve)(cwd, options2.config);
   if (given !== void 0 && !(0, import_node_fs4.existsSync)(given)) throw new ThemeError(given, "no such configuration file");
+  if (given !== void 0) details.config = relativeDisplay(cwd)(given);
   const configFor = (path, isFolder, show) => {
     const file = given ?? findConfig(path, isFolder);
     if (file === void 0) return void 0;
@@ -5795,6 +5801,7 @@ function auditEntries(entries, options2, cwd) {
       } catch (error) {
         if (!(error instanceof ThemeError)) throw error;
         entry.error = error.message.startsWith(`${target.file}: `) ? error.message.slice(target.file.length + 2) : error.message;
+        known.error = withoutFolders(entry.error, [isFolder ? absolute : (0, import_node_path5.dirname)(absolute), cwd]);
         continue;
       }
       entry.warnings.push(...theme.warnings.map((w) => warningText(w, show)));

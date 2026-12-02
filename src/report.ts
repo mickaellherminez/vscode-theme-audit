@@ -3,7 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { DISTINCT_PAIRS, MIN_DELTA_E_2000, auditVariety, auditWithDetails, isFailure, varietyFailures } from './audit.ts';
@@ -169,6 +169,13 @@ function fileTarget(file: string, show: Display, warnings: string[]): Target {
   return target;
 }
 
+/** A message without the folders of this computer: what was audited, the one where the command runs, and the home. */
+function withoutFolders(message: string, folders: readonly string[]): string {
+  let result = message;
+  for (const folder of [...folders, homedir()]) if (folder.length > 1) result = result.replaceAll(`${folder}${sep}`, '');
+  return result;
+}
+
 function summarize(audit: ThemeAudit, strict: boolean): ThemeSummary {
   return {
     checks: audit.checks.length,
@@ -288,6 +295,7 @@ function auditEntries(entries: readonly Entry[], options: AuditPathOptions, cwd:
   const configs = new Map<string, { config: Config; show: Display; use: ExceptionUse }>();
   const given = options.config === undefined ? undefined : resolve(cwd, options.config);
   if (given !== undefined && !existsSync(given)) throw new ThemeError(given, 'no such configuration file');
+  if (given !== undefined) details.config = relativeDisplay(cwd)(given);
   const configFor = (path: string, isFolder: boolean, show: Display) => {
     const file = given ?? findConfig(path, isFolder);
     if (file === undefined) return undefined;
@@ -320,6 +328,7 @@ function auditEntries(entries: readonly Entry[], options: AuditPathOptions, cwd:
       } catch (error) {
         if (!(error instanceof ThemeError)) throw error;
         entry.error = error.message.startsWith(`${target.file}: `) ? error.message.slice(target.file.length + 2) : error.message;
+        known.error = withoutFolders(entry.error, [isFolder ? absolute : dirname(absolute), cwd]);
         continue;
       }
       entry.warnings.push(...theme.warnings.map((w) => warningText(w, show)));
