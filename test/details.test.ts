@@ -131,6 +131,18 @@ describe('where a color comes from', () => {
     assert.ok(selected.kind === 'fallback' && selected.by === 'audit' && selected.missing.source.kind === 'key' && selected.missing.source.key === 'terminal.selectionForeground');
   });
 
+  test('a second key is not read when the first one has a color: its default may be one that cannot be resolved', () => {
+    const loop = { 'loop.a': 'loop.b', 'loop.b': 'loop.a' };
+    const registry = { ...VSCODE_COLORS, ...loop, 'editor.wordHighlightBorder': 'loop.a' };
+    const { check } = audit({ colors: { 'editor.selectionHighlightBorder': '#89B4FA' } }, 'vs-dark', { registry });
+    assert.deepEqual(check('Occurrences: border').colors[0], { color: '#89B4FA', source: { kind: 'key', key: 'editor.selectionHighlightBorder', origin: 'theme', file: 0 } });
+    // It is read, and its default refused, when the first one has none: as in 0.2.1
+    assert.throws(() => audit({}, 'vs-dark', { registry }), /The default of loop\.a depends on itself/);
+    // The same for the selected text of the terminal, whose second key is also the one of another check
+    const selected = audit({ colors: { 'terminal.selectionBackground': '#45475A', 'terminal.selectionForeground': '#FFFFFF' } }).check('Terminal: selected text').colors[0];
+    assert.deepEqual(selected.source, { kind: 'key', key: 'terminal.selectionForeground', origin: 'theme', file: 0 });
+  });
+
   test('a transparent color, composed on what is under it', () => {
     const { check } = audit({ colors: { 'editor.selectionBackground': '#CDD6F440', 'editorLineNumber.foreground': '#CDD6F480' } });
     const background = { color: '#1E1E2E', source: { kind: 'key', key: 'editor.background', origin: 'theme', file: 0 } };

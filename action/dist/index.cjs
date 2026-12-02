@@ -4882,6 +4882,10 @@ function checks(theme, uiTheme, colors, registry, syntax) {
   const light = uiTheme === "vs" || uiTheme === "hc-light";
   const g = (key, fallback) => colors.get(key, fallback);
   const r = (key) => colors.shown(key);
+  const firstOf = (key, other) => {
+    const color = g(key);
+    return color.color === void 0 ? either(color, g(other)) : color;
+  };
   const bg = g("editor.background");
   const rows = [];
   let area = "editor";
@@ -4934,7 +4938,7 @@ function checks(theme, uiTheme, colors, registry, syntax) {
   chk("Find: text / current match", g("editor.foreground"), g("editor.findMatchBackground"), aa);
   chk("Find: border of the current match", g("editor.findMatchBorder"), bg, nonText);
   chk("Find: text / other matches", g("editor.foreground"), g("editor.findMatchHighlightBackground"), aa);
-  chk("Occurrences: border", g("editor.selectionHighlightBorder", g("editor.wordHighlightBorder")), bg, hc ? MINIMUMS.occurrencesHighContrast : MINIMUMS.occurrences);
+  chk("Occurrences: border", firstOf("editor.selectionHighlightBorder", "editor.wordHighlightBorder"), bg, hc ? MINIMUMS.occurrencesHighContrast : MINIMUMS.occurrences);
   chk("Line numbers", g("editorLineNumber.foreground"), bg, aa);
   chk("Active line number", g("editorLineNumber.activeForeground"), bg, text);
   chk("Cursor", g("editorCursor.foreground"), bg, nonText);
@@ -4953,7 +4957,7 @@ function checks(theme, uiTheme, colors, registry, syntax) {
   area = "terminal";
   chk("Terminal: text / background", terminalText(g("terminal.foreground")), tbg, main);
   chk("Terminal: selection visible", onTerminal(tsel), tbg, hc ? MINIMUMS.selectionVisibleHighContrast : MINIMUMS.selectionVisible);
-  chk("Terminal: selected text", g("terminal.selectionForeground", g("terminal.foreground")), onTerminal(tsel), aa);
+  chk("Terminal: selected text", firstOf("terminal.selectionForeground", "terminal.foreground"), onTerminal(tsel), aa);
   const tisel = g("terminal.inactiveSelectionBackground");
   chk("Terminal: inactive selection visible", onTerminal(tisel), tbg, MINIMUMS.inactiveSelectionVisible);
   for (const key of colors.keys("terminal.ansi", registry)) {

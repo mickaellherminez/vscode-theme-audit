@@ -384,6 +384,11 @@ function checks(theme: Theme, uiTheme: UiTheme, colors: Colors, registry: ColorR
   const light = uiTheme === 'vs' || uiTheme === 'hc-light';
   const g = (key: string, fallback?: TracedColor) => colors.get(key, fallback);
   const r = (key: string) => colors.shown(key);
+  // The second key is read only when the first one has no color: its default may be one that cannot be resolved
+  const firstOf = (key: string, other: string) => {
+    const color = g(key);
+    return color.color === undefined ? either(color, g(other)) : color;
+  };
   const bg = g('editor.background');
   const rows: Entry<Check, CheckDetails>[] = [];
   let area: Area = 'editor';
@@ -444,7 +449,7 @@ function checks(theme: Theme, uiTheme: UiTheme, colors: Colors, registry: ColorR
   chk('Find: text / current match', g('editor.foreground'), g('editor.findMatchBackground'), aa);
   chk('Find: border of the current match', g('editor.findMatchBorder'), bg, nonText);
   chk('Find: text / other matches', g('editor.foreground'), g('editor.findMatchHighlightBackground'), aa);
-  chk('Occurrences: border', g('editor.selectionHighlightBorder', g('editor.wordHighlightBorder')), bg, hc ? MINIMUMS.occurrencesHighContrast : MINIMUMS.occurrences);
+  chk('Occurrences: border', firstOf('editor.selectionHighlightBorder', 'editor.wordHighlightBorder'), bg, hc ? MINIMUMS.occurrencesHighContrast : MINIMUMS.occurrences);
   chk('Line numbers', g('editorLineNumber.foreground'), bg, aa);
   chk('Active line number', g('editorLineNumber.activeForeground'), bg, text);
   chk('Cursor', g('editorCursor.foreground'), bg, nonText);
@@ -459,7 +464,7 @@ function checks(theme: Theme, uiTheme: UiTheme, colors: Colors, registry: ColorR
   area = 'terminal';
   chk('Terminal: text / background', terminalText(g('terminal.foreground')), tbg, main);
   chk('Terminal: selection visible', onTerminal(tsel), tbg, hc ? MINIMUMS.selectionVisibleHighContrast : MINIMUMS.selectionVisible);
-  chk('Terminal: selected text', g('terminal.selectionForeground', g('terminal.foreground')), onTerminal(tsel), aa);
+  chk('Terminal: selected text', firstOf('terminal.selectionForeground', 'terminal.foreground'), onTerminal(tsel), aa);
   const tisel = g('terminal.inactiveSelectionBackground');
   chk('Terminal: inactive selection visible', onTerminal(tisel), tbg, MINIMUMS.inactiveSelectionVisible);
   for (const key of colors.keys('terminal.ansi', registry)) {

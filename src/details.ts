@@ -23,7 +23,7 @@ interface Written {
 
 /**
  * A key of the workbench colors. `theme`: the theme sets it, or a file that it includes. `default`: a color that VS
- * Code gives. `derived`: VS Code computes it from the keys of `reads`. `none`: nothing gives a color. `unset`: in
+ * Code gives. `derived`: a default of VS Code that reads other keys, those of `reads`. `none`: nothing gives a color. `unset`: in
  * strict mode, the theme does not set it, and a default of VS Code does not count.
  */
 export interface KeySource extends Written {
@@ -33,8 +33,8 @@ export interface KeySource extends Written {
   /** The default is the one that the extension contributes, not the one of VS Code. */
   contributed?: true;
   /**
-   * For a derived color, the keys that its default reads, in order. Partial: a default may keep only one of them, and
-   * a key whose mere presence decides between two defaults is not listed.
+   * For a derived color, the keys that its default reads, in order. Partial, and not a chain of causes: a default may
+   * keep only one of them, and a key whose mere presence decides between two defaults is not listed.
    */
   reads?: TracedColor[];
 }
