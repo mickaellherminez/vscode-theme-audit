@@ -5,9 +5,9 @@
 // must write that result, at the same place. The warnings about the exceptions of a configuration that do nothing follow
 // the results, as in the reference; renamedCheck() declares the only one that changes. Everything else stays as the
 // reference wrote it: the order of the checks, the pairs, achromatopsia, the other warnings, the errors, and the wording
-// of the text and Markdown reports. A difference without a rule fails, a rule that the sources do not apply fails, and so
-// does a rule that changes no result of the scenarios: it needs a scenario that it changes. In full, the first rule below
-// is:
+// of the text and Markdown reports, but for the texts of TEXT_CHANGES, each declared by itself. A difference without a rule
+// fails, a rule that the sources do not apply fails, and so does a rule that changes no result of the scenarios: it needs a
+// scenario that it changes. In full, the first rule below is:
 //
 //   {
 //     task: 'Part 2, Git colors of a selected file (#68)',
@@ -22,8 +22,9 @@
 //     },
 //   }
 //
-// When npm serves the next release, it becomes the reference, and this list is emptied.
+// When npm serves the next release, it becomes the reference, and these lists are emptied.
 
+import type { Check } from '../src/audit.ts';
 import type { UiTheme } from '../src/theme.ts';
 
 /** A color key, or several in the order in which VS Code reads them: the first one that has a color gives it. */
@@ -70,6 +71,29 @@ export interface Rule {
 export const renamedCheck = (labels: readonly string[]): string => (
   `matches nothing: ${labels.map((label) => `"${label}"`).join(' or ')} replaces it in general mode, with other colors: fix its name or remove it`
 );
+
+/**
+ * A text of the text and Markdown reports that changes on purpose, because a rule gives a kind of result that the
+ * reference never gives: its functions write it as another kind. It is in the line of a theme that counts its checks, and
+ * in no other place.
+ */
+export interface TextChange {
+  /** The task of the issue that makes it. */
+  task: string;
+  /** Why the text of the reference does not fit these results. */
+  why: string;
+  /** Whether it is about a result: of a kind that the reference never gives. */
+  about: (check: Check) => boolean;
+  /**
+   * A result of a kind that the reference gives, and that its functions write as they write those: the golden tests run
+   * without npm, so the functions of the sources write it instead. `--compare` checks this with those of the reference.
+   */
+  like: Omit<Check, 'label'>;
+  /** For the checks of a theme that has such a result: what the functions of the reference write, and what the sources write. */
+  text: (checks: readonly Check[]) => { before: string; after: string };
+}
+
+export const TEXT_CHANGES: readonly TextChange[] = [];
 
 const EDITOR = 'editor.background';
 /** The backgrounds of the window, the closest first: a transparent one is on the background of the editor. */

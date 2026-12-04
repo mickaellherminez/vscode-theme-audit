@@ -11,9 +11,9 @@ import type { Check } from '../src/audit.ts';
 import { markdownReport } from '../src/markdown.ts';
 import { textReport } from '../src/report.ts';
 import type { Report, ThemeReport } from '../src/report.ts';
-import { expectedOutput, expectedReport, reportDifferences, unusedRules } from './golden-control.ts';
+import { expectedOutput, expectedReport, reportDifferences, unusedRules, unusedTextChanges } from './golden-control.ts';
 import type { Expected, Writers } from './golden-control.ts';
-import type { Measure, Rule } from './golden-rules.ts';
+import type { Measure, Rule, TextChange } from './golden-rules.ts';
 import { ROOT, compareOutput, readManifest, storedText } from './golden.ts';
 
 const manifest = readManifest();
@@ -445,12 +445,93 @@ describe('for the same results, the text and Markdown reports keep the wording o
     const expected = expect(oracle, [FOCUS]);
     for (const format of ['text', 'markdown'] as const) {
       const actual = wrong[format](expected.report);
-      const wanted = (writers: { sources: Writers; published?: Writers }) => expectedOutput(expected, format, output(`oracle-${format}`), writers);
+      const wanted = (writers: { sources: Writers; published?: Writers }) => expectedOutput(expected, format, output(`oracle-${format}`), { ...writers, changes: [] });
       assert.notEqual(wanted({ sources: wrong, published }), actual);
       assert.equal(wanted({ sources: wrong, published }), published[format](expected.report));
       // Without them, as in the golden tests, the change is on both sides: only --compare has these functions
       assert.equal(wanted({ sources: wrong }), actual);
     }
+  });
+});
+
+describe('a text of the reports changes on purpose, and is declared by itself', () => {
+  // A contrast for information, which the reference never gives: its functions count it with the styles of WCAG 1.4.1
+  const isAbout = (check: Check) => check.information === true && typeof check.minimum === 'number' && check.status === 'fail';
+  const counted = (n: number) => `${String(n)} styles of WCAG 1.4.1 missing (information)`;
+  const change: TextChange = {
+    task: 'Test: contrasts for information', why: 'a contrast is not a style', about: isAbout,
+    like: { value: null, minimum: 'italic', status: 'fail', information: true },
+    text: (checks) => ({ before: counted(8), after: `${counted(7)}, ${String(checks.filter(isAbout).length)} contrast (information)` }),
+  };
+  // The focus indicator of Oracle Dark, which passed, is below the minimum of this rule, for information
+  const expected = expect(oracle, [FOCUS]);
+  const published: Writers = { text: textReport, markdown: markdownReport };
+
+  for (const format of ['text', 'markdown'] as const) {
+    const written = output(`oracle-${format}`);
+    test(`the ${format} report has the new text once, in the line of the theme`, () => {
+      const counts = written.split('\n').find((line) => line.includes('263 checks: ')) ?? assert.fail();
+      assert.ok(counts.includes('232 pass, 16 fail, 7 styles of WCAG 1.4.1 missing (information), 8 colors'));
+      const wanted = expectedOutput(expected, format, written, { changes: [change] });
+      const now = counts.replace('232 pass, 16 fail, 7 styles of WCAG 1.4.1 missing (information), 8 colors', '231 pass, 16 fail, 7 styles of WCAG 1.4.1 missing (information), 1 contrast (information), 8 colors');
+      assert.equal(wanted, written.replace(counts, now));
+      // With the functions of the reference too, which write these results as the change says
+      assert.equal(expectedOutput(expected, format, written, { published, changes: [change] }), wanted);
+      // It is needed: without it, the text is the one of the reference
+      assert.equal(expectedOutput(expected, format, written, { changes: [] }), written.replace(counts, counts.replace('232 pass', '231 pass').replace('7 styles', '8 styles')));
+    });
+    test(`the sources do not write such a result of the ${format} report for the control`, () => {
+      // Sources that would write these results in another way, or fail on them: the control does not ask them
+      const sources: Writers = Object.fromEntries(['text', 'markdown'].map((name) => [name, (report: Report) => {
+        assert.ok(!report.themes.some((theme) => theme.checks?.some(isAbout)));
+        return published[name as 'text' | 'markdown'](report);
+      }])) as unknown as Writers;
+      assert.equal(expectedOutput(expected, format, written, { sources, changes: [change] }), expectedOutput(expected, format, written, { changes: [change] }));
+    });
+    test(`refused: a change that does not fit the ${format} report`, () => {
+      const wanted = (changes: readonly TextChange[], writers: object = {}) => expectedOutput(expected, format, written, { changes, ...writers });
+      // A text that the reference does not write, or twice in the line, or in another line only
+      for (const before of [counted(9), ' checks: 231 pass and', 'a', `${format === 'text' ? '' : '## '}Oracle Dark`]) {
+        assert.throws(() => wanted([{ ...change, text: () => ({ before, after: 'x' }) }]), /Oracle Dark: the (text|markdown) report of .* does not write once what this change replaces \(a contrast is not a style\)/, before);
+      }
+      // A kind of result that the reference writes in another way: only --compare has its functions
+      const like = { value: null, minimum: 'italic', status: 'pass', information: true } as const;
+      assert.throws(() => wanted([{ ...change, like }], { published }), /does not write the results of a text change as the change says, at line/);
+      // Nothing changes for a theme that has no such result, or for a report without a rule
+      assert.equal(wanted([{ ...change, about: () => false }]), wanted([]));
+      assert.equal(expectedOutput(expect(oracle, []), format, written, { changes: [change] }), written);
+    });
+  }
+
+  test('a truncated Markdown report keeps the lines that fit its limit', () => {
+    // The themes twice, so that the report is truncated
+    const twice = edit(oracle, (report) => {
+      report.themes.push(...structuredClone(report.themes));
+      report.summary = { ...report.summary, themes: 8, themesWithFailures: 8, failures: 2 * report.summary.failures };
+    });
+    const written = markdownReport(JSON.parse(twice) as Report);
+    assert.match(written, /\n\*\*Details truncated:\*\* this report is limited to 60,000 UTF-8 bytes/);
+    const both = expect(twice, [FOCUS]);
+    const longer = 'x'.repeat(2_000);
+    const [short, long] = ['', longer].map((more) => expectedOutput(both, 'markdown', written, {
+      changes: [{ ...change, text: () => ({ before: counted(8), after: counted(8) + more }) }],
+    })) as [string, string];
+    const end = written.split('\n').at(-2) ?? assert.fail();
+    assert.ok(end.startsWith('**Details truncated:**'));
+    const body = (text: string) => text.slice(0, text.lastIndexOf('\n**Details truncated:**'));
+    // The same lines, with the longer text, and as many as fit: the next one would not
+    const all = body(short).split(counted(8)).join(counted(8) + longer);
+    assert.ok(long.endsWith(`${end}\n`) && Buffer.byteLength(long) <= 60_000 && all.startsWith(body(long)) && body(long).endsWith('\n'));
+    const next = all.slice(body(long).length).split('\n')[0] ?? '';
+    assert.ok(next !== '' && Buffer.byteLength(long) + Buffer.byteLength(next) + 1 > 60_000);
+    // A shorter one would leave room for lines that the reference does not give
+    assert.throws(() => expectedOutput(both, 'markdown', written, { changes: [{ ...change, text: () => ({ before: counted(8), after: '' }) }] }), /a shorter text in a truncated report/);
+  });
+
+  test('a change that is about no result is not used', () => {
+    const never = { ...change, about: () => false };
+    assert.deepEqual(unusedTextChanges([change, never], [expect(oracle, []), expected]), [never]);
+    assert.deepEqual(unusedTextChanges([change], [expect(oracle, [CURSOR])]), [change]);
   });
 });
 

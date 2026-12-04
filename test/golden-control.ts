@@ -11,7 +11,8 @@
 // Markdown reports are written from the same data as the JSON report. The control first checks that the sources still
 // write those of the reference from its JSON report, byte for byte: no rule can change their wording. Then it writes the
 // expected ones from the expected report, with the functions of the sources in the golden tests, which run without npm,
-// and with those of the reference in --compare.
+// and with those of the reference in --compare. Where a rule gives a kind of result that the reference never gives, it
+// replaces the texts that TEXT_CHANGES declares, and no function of the sources writes that kind of result for it.
 //
 // The control uses the functions of the package that read a theme, find the color of a key, compose and compare two
 // colors, correct a text as the terminal does, and apply a configuration, which have their own tests. It proves that the
@@ -33,8 +34,8 @@ import type { Report, ThemeReport, ThemeSummary } from '../src/report.ts';
 import { loadTheme } from '../src/theme.ts';
 import type { UiTheme } from '../src/theme.ts';
 import { VSCODE_COLORS } from '../src/vscode-colors.ts';
-import { renamedCheck } from './golden-rules.ts';
-import type { Key, Measure, Rule } from './golden-rules.ts';
+import { TEXT_CHANGES, renamedCheck } from './golden-rules.ts';
+import type { Key, Measure, Rule, TextChange } from './golden-rules.ts';
 import { REFERENCE, compareJson, firstDifference } from './golden.ts';
 import type { ReportFormat } from './golden.ts';
 
@@ -233,21 +234,73 @@ const write = (report: Report, format: ReportFormat, writers: Writers): string =
   format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : writers[format](report)
 );
 
+/** A report where the results of the kinds that the reference never gives are of the kind that it writes in the same way. */
+function withKnownResults(report: Report, changes: readonly TextChange[]): Report {
+  const known = (check: Check): Check => {
+    const change = changes.find(({ about }) => about(check));
+    return change === undefined ? check : { label: check.label, ...change.like };
+  };
+  return { ...report, themes: report.themes.map((theme) => (theme.checks === undefined ? theme : { ...theme, checks: theme.checks.map(known) })) };
+}
+
+/** The limit of the Markdown report, and what ends a report that reaches it. */
+const MARKDOWN_BYTES = 60_000;
+const TRUNCATED = '\n**Details truncated:** this report is limited to 60,000 UTF-8 bytes. The totals above cover the complete audit. Use `--json` or `--format json` for every result.\n';
+
+/** The lines of a Markdown report that fit the limit, as the report takes them: a longer text can leave the last ones out. */
+function fitted(lines: readonly string[], truncated: boolean): string {
+  let bytes = 0;
+  const left = lines.findIndex((line) => (bytes += Buffer.byteLength(line) + 1) > MARKDOWN_BYTES - Buffer.byteLength(TRUNCATED));
+  return `${lines.slice(0, left < 0 ? undefined : left).join('\n')}\n${truncated || left >= 0 ? TRUNCATED : ''}`;
+}
+
+/** A text or Markdown report of the reference, with the changes declared: each once, in the line that counts the checks of a theme. */
+function withTextChanges(output: string, report: Report, format: 'text' | 'markdown', changes: readonly TextChange[]): string {
+  const truncated = format === 'markdown' && output.endsWith(TRUNCATED);
+  const lines = output.slice(0, truncated ? -TRUNCATED.length : undefined).split('\n').slice(0, -1);
+  let at = -1;
+  for (const { label, checks } of report.themes) {
+    if (checks === undefined) continue;
+    const start = `${format === 'text' ? '  ' : '- '}${String(checks.length)} check${checks.length === 1 ? '' : 's'}: `;
+    at = lines.findIndex((line, i) => i > at && line.startsWith(start));
+    // A truncated report can stop before the theme
+    if (at < 0 && truncated) break;
+    for (const change of changes.filter(({ about }) => checks.some(about))) {
+      const { before, after } = change.text(checks);
+      const [first, last, ...others] = (lines[at] ?? '').split(before);
+      if (first === undefined || last === undefined || others.length > 0) throw new Error(`${label}: the ${format} report of ${REFERENCE.version} does not write once what this change replaces (${change.why}): ${before}`);
+      if (truncated && Buffer.byteLength(after) < Buffer.byteLength(before)) throw new Error(`${label}: a shorter text in a truncated report (${change.why})`);
+      lines[at] = first + after + last;
+    }
+  }
+  return format === 'text' ? `${lines.join('\n')}\n` : fitted(lines, truncated);
+}
+
 /**
  * What the sources must write in a format, where the reference wrote `output`. Throws when they no longer write that
  * output from the JSON report of the reference: the text or Markdown report has changed, for the same results. Without
  * this, a rule would hide that change, since the functions of the sources then write both reports that are compared.
  *
  * `published` are the functions of the reference itself: with them, a change also shows when it is only about a kind of
- * result that the reference never gives, and that a rule adds.
+ * result that the reference never gives, that a rule adds, and that no text change is about.
  */
 export function expectedOutput(
   { reference, report, changed }: Expected, format: ReportFormat, output: string,
-  { sources = SOURCES, published = sources }: { sources?: Writers; published?: Writers } = {},
+  { sources = SOURCES, published, changes = TEXT_CHANGES }: { sources?: Writers; published?: Writers; changes?: readonly TextChange[] } = {},
 ): string {
   const again = write(reference, format, sources);
   if (again !== output) throw new Error(`for the same results, the ${format} report is not the one that ${REFERENCE.version} writes, at ${firstDifference(output, again)}`);
-  return changed.size === 0 ? output : write(report, format, published);
+  if (changed.size === 0) return output;
+  if (format === 'json') return write(report, format, sources);
+  const known = write(withKnownResults(report, changes), format, published ?? sources);
+  const written = published === undefined ? known : write(report, format, published);
+  if (written !== known) throw new Error(`${REFERENCE.version} does not write the results of a text change as the change says, at ${firstDifference(written, known)}`);
+  return withTextChanges(known, report, format, changes);
+}
+
+/** The text changes that are about no result of these reports: nothing shows that the sources write them. */
+export function unusedTextChanges(changes: readonly TextChange[], reports: readonly Expected[]): TextChange[] {
+  return changes.filter(({ about }) => !reports.some(({ report }) => report.themes.some(({ checks }) => checks?.some(about) === true)));
 }
 
 /** The rules that change no result of these reports: nothing shows that the sources apply them. */
