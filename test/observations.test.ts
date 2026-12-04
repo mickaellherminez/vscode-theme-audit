@@ -201,6 +201,21 @@ test('each ratio is in the group of what its two colors come from, with a step t
   for (const title of [THEME, MIXED, DEFAULTS]) assert.equal(group(title).split('**Suggested next step:**').length, 2, title);
 });
 
+test('the results of the color of the standard output say so, in both modes, and no other result does', async () => {
+  const note = 'The standard output of a debugged program has this color too.';
+  // The text of the errors has the same color, from another key
+  const colors = { 'panel.background': '#1E1E2E', 'terminal.background': '#1E1E2E', 'selection.background': '#45475A', 'debugConsole.infoForeground': '#585B70', 'debugConsole.errorForeground': '#585B70' };
+  for (const strict of [false, true]) {
+    const entry = await observe({ colors }, { strict });
+    const cells = new Map(rows(entry.part('Contrast opportunities'), 2).map(([check = '']) => [names(check.split('<br>')[0]).join(), check]));
+    for (const name of ['infoForeground', 'infoForeground selected']) assert.match(cells.get(`Debug console: ${name}`) ?? '', /:1\*\*, minimum 4\.5:1<br>WCAG 1\.4\.3<br>The standard output of a debugged program has this color too\.$/);
+    assert.match(cells.get('Debug console: errorForeground') ?? '', /<br>WCAG 1\.4\.3$/);
+    assert.equal(entry.text.split(note).length - 1, 2);
+    // Only the results below their minimum have a line
+    assert.ok(!(await observe({ colors: { ...colors, 'debugConsole.infoForeground': '#CDD6F4' } }, { strict })).text.includes(note));
+  }
+});
+
 test('a measure is given to the defaults alone only when no color of the theme has a part in it', async () => {
   // The theme sets only the background of the editor: transparent defaults, text or background, are composed over it
   const composed = groups(await observe({ colors: { 'editor.background': '#5A2A6E', 'editor.foreground': undefined } }));

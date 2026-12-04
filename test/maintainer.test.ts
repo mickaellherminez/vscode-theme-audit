@@ -312,6 +312,17 @@ test('files with the same name stay distinct, and a path outside what was audite
   }
 });
 
+test('the method says what VS Code does to the text of the terminal and to the text found, where the audit follows it', async () => {
+  const method = async (...args: string[]) => part((await run([DARK, ...args, ...MAINTAINER])).out, '## Methodology and limitations').split('\n');
+  const [general, strict] = [await method(), await method('--strict')];
+  const about = (lines: string[], subject: string) => lines.filter((line) => line.startsWith(`- **${subject}**`));
+  assert.deepEqual(about(general, 'Terminal text'), ['- **Terminal text** is measured after the minimum contrast of VS Code (4.5 by default), also when it is selected. VS Code makes this correction, not the theme: the color of the theme can have less contrast than the one measured.']);
+  assert.deepEqual(about(general, 'Find matches'), ['- **Find matches** have the text color that the theme gives them: `editor.findMatchForeground` for the current one, and `editor.findMatchHighlightForeground` for the others. Without it, VS Code keeps the syntax colors there, and only the text color of the editor is measured, not each syntax color.']);
+  // Strict mode measures neither: its method does not change
+  assert.deepEqual(about(strict, 'Terminal text'), ['- **Terminal text** is measured as the theme sets it, in strict mode.']);
+  assert.deepEqual(about(strict, 'Find matches'), []);
+});
+
 test('a theme that cannot be read says so, and nothing else about its colors', async () => {
   const { out, code } = await run([`${FIXTURES}/extension`, ...MAINTAINER]);
   assert.equal(code, 2);

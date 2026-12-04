@@ -168,7 +168,23 @@ export interface IntendedChange {
   scenarios: readonly string[];
 }
 
-export const INTENDED_CHANGES: readonly IntendedChange[] = [];
+/** The review says what else has the color of the two checks below, in both modes: general mode has no scenario. */
+const STANDARD_OUTPUT = 'part 2, standard output of a debugged program (#68): it has the class info, so the color debugConsole.infoForeground (debugSession.ts, replViewer.ts)';
+
+export const INTENDED_CHANGES: readonly IntendedChange[] = [
+  {
+    why: STANDARD_OUTPUT,
+    before: '| `Debug console: infoForeground`<br>Debug: **4.03:1**, minimum 4.5:1<br>WCAG 1.4.3 |',
+    after: '| `Debug console: infoForeground`<br>Debug: **4.03:1**, minimum 4.5:1<br>WCAG 1.4.3<br>The standard output of a debugged program has this color too. |',
+    scenarios: ['surfaces-review-strict'],
+  },
+  {
+    why: STANDARD_OUTPUT,
+    before: '| `Debug console: infoForeground selected`<br>Debug: **2.32:1**, minimum 4.5:1<br>WCAG 1.4.3 |',
+    after: '| `Debug console: infoForeground selected`<br>Debug: **2.32:1**, minimum 4.5:1<br>WCAG 1.4.3<br>The standard output of a debugged program has this color too. |',
+    scenarios: ['surfaces-review-strict'],
+  },
+];
 
 interface Texts {
   stdout: string;

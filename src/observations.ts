@@ -158,6 +158,12 @@ export function* whatWorks(observed: ObservedTheme): Generator<string> {
 
 // ----- Contrast opportunities
 
+/** What else has the color of a key, when the name of the key does not say it: next to its results, in both modes. */
+const ALSO_SHOWN: Readonly<Record<string, string>> = {
+  // debugSession.ts gives it the severity of an information, and replViewer.ts the class of this color
+  'debugConsole.infoForeground': 'The standard output of a debugged program has this color too.',
+};
+
 /** Where the minimum of a check comes from, and what the configuration replaces. */
 function minimumReference(check: Check, minimum: Minimum, unit = ':1'): string {
   return check.minimum === minimum.value ? reference(minimum) : `set by the configuration; the audit uses ${String(minimum.value)}${unit}, ${reference(minimum)}`;
@@ -222,7 +228,8 @@ export function* contrastOpportunities(observed: ObservedTheme, heading: (title:
     for (const entries of lines.values()) {
       const [{ check, details } = { check: undefined, details: undefined }] = entries;
       if (!check) continue;
-      const measure = `${AREAS[details.area]}: **${formatMeasure(check.value ?? 0, Number(check.minimum), 2)}:1**, minimum ${String(check.minimum)}:1<br>${minimumReference(check, details.minimum)}`;
+      const also = ALSO_SHOWN[asked(details.colors[0]) ?? ''];
+      const measure = `${AREAS[details.area]}: **${formatMeasure(check.value ?? 0, Number(check.minimum), 2)}:1**, minimum ${String(check.minimum)}:1<br>${minimumReference(check, details.minimum)}${also === undefined ? '' : `<br>${also}`}`;
       yield `| ${entries.map((entry) => code(entry.check.label)).join(', ')}<br>${measure} | ${shown(details.colors[0], files)}<br>${shown(details.colors[1], files)} |`;
     }
     yield '';
