@@ -71,9 +71,11 @@ In many languages, a language server classifies names (a read-only `variable`, a
 
 The tests above compare the ports with vscode-textmate and with the tests of VS Code. `scripts/vscode-inspect.ts` checks the whole chain in the editor itself: the grammars of VS Code, the semantic tokens of its TypeScript server, and the themes as VS Code loads them. It starts VS Code as `scripts/vscode-oracle.ts` does (`scripts/vscode-run.ts`: a temporary profile, deleted at the end, and extension copies without their code), opens the samples of [`test/data/inspect/`](test/data/inspect/) (TypeScript, Python, JSON with comments and Markdown), and opens the widget of **Developer: Inspect Editor Tokens and Scopes**. It then clicks the start of each word, and of each other run of characters, and checks in the status bar that the cursor is there. For each place, it records the TextMate scopes and the semantic token type and modifiers that the widget shows, the color of the widget, and the color and font style of the text on screen.
 
+A file can be longer than the window: the script starts at its first line and reads one page after the other. It compares each line with the file, and stops if one is missing or differs, so a record cannot miss tokens silently. A line must not be wider than the window. The record is written before VS Code stops: if the temporary folder cannot be deleted afterwards, the script gives its path, to delete it by hand, and the record stays.
+
 ```sh
 # macOS, with VS Code in /Applications; elsewhere, give the executable with --code. The window must stay open,
-# without clicks, until the script ends (about 3 minutes per theme).
+# without clicks, until the script ends (about 2 minutes per theme).
 npm run corpus
 mkdir -p ../vti && for id in zhuangtongfa.material-theme sdras.night-owl Catppuccin.catppuccin-vsc enkia.tokyo-night GitHub.github-vscode-theme; do
   mkdir -p ../vti/$id && unzip -qo .cache/corpus/$id-*.vsix 'extension/*' -d ../vti/$id; done
