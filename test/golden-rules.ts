@@ -36,6 +36,12 @@ export interface Measure {
   color: Key;
   /** The colors under it, the closest first. The last one is opaque, such as `editor.background`. */
   on: readonly Key[];
+  /**
+   * For a text that the terminal corrects: the contrast that the terminal gives it at least, 4.5 by default in every
+   * theme type (`terminal.integrated.minimumContrastRatio`). The color measured is then the one that xterm.js makes of
+   * the color above. It is not the minimum of the check, which is 7 in high contrast. Without it, no correction.
+   */
+  terminalContrast?: number;
   /** The minimum, the same in every theme type or one for each, before the thresholds of a configuration. */
   minimum: number | Readonly<Record<UiTheme, number>>;
   /** Whether the result is given for information, and never a failure. */

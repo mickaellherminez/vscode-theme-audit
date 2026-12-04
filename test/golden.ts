@@ -100,13 +100,20 @@ export const SCENARIOS: readonly Scenario[] = [
   scenario('precision-markdown', [`--config=${FIXTURES}/precision.json`, ORACLE, '--format=markdown'], 'markdown', 1),
   scenario('precision-json', [`--config=${FIXTURES}/precision.json`, `${ORACLE}/themes/dark.json`, '--json'], 'json', 1),
   scenario('precision-extension-json', [`--config=${FIXTURES}/precision.json`, ORACLE, '--json'], 'json', 1),
+  // Four themes, one per type, where each part of the window has a background of its own, opaque or transparent: in
+  // general mode, each rule of test/golden-rules.ts changes one of their results, also those that change nothing in the
+  // other scenarios or in the corpus
+  scenario('surfaces-json', [`${FIXTURES}/surfaces`, '--json'], 'json', 1),
+  scenario('surfaces-json-strict', [`${FIXTURES}/surfaces`, '--json', '--strict'], 'json', 1),
   // An extension with its own .vscode-theme-audit.json, a theme that can be read and one that cannot: exit code 2,
   // with the report
   scenario('unreadable-theme-text', [`${FIXTURES}/extension`], 'text', 2),
   scenario('unreadable-theme-json', [`${FIXTURES}/extension`, '--json'], 'json', 2),
   scenario('unreadable-theme-markdown', [`${FIXTURES}/extension`, '--format=markdown'], 'markdown', 2),
-  // The maintainer review in strict mode: four themes that fail, the 48 themes of 365 Day & Night, and the variety
+  // The maintainer review in strict mode: four themes that fail, four others that set the colors of the debug console,
+  // the 48 themes of 365 Day & Night, and the variety
   scenario('oracle-review-strict', [ORACLE, '--strict', '--profile', 'maintainer'], 'review', 1),
+  scenario('surfaces-review-strict', [`${FIXTURES}/surfaces`, '--strict', '--profile=maintainer'], 'review', 1),
   scenario('365-review-strict', [DAY_NIGHT, '--profile=maintainer', '--strict'], 'review', 0),
   scenario('variety-review-strict', ['--profile', 'maintainer', `${FIXTURES}/variety`, '--strict'], 'review', 0),
   // Errors that stop the command: nothing on stdout, a message on stderr, exit code 2. The paths that they give are

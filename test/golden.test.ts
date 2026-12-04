@@ -187,7 +187,7 @@ const shown = (args: readonly string[]) => args.map((arg) => (arg === '' || /\s/
 const where = (scenario: Scenario) => (scenario.cwd === '.' ? '' : ` (in ${scenario.cwd})`);
 
 test(`without a rule, the control expects the outputs and the exit codes of ${REFERENCE.version} in general mode`, () => {
-  assert.equal(GENERAL.length, 19);
+  assert.equal(GENERAL.length, 20);
   for (const scenario of GENERAL) {
     const { exitCode, stdout } = reference(scenario);
     const json = jsonScenario(scenario);
@@ -208,7 +208,7 @@ test('each intended change is about the maintainer review, the help or a message
   for (const change of INTENDED_CHANGES) assert.equal(problem(change), undefined, change.why);
 
   // Changes written for this test
-  const scenarios = ['oracle-review-strict', '365-review-strict', 'variety-review-strict'];
+  const scenarios = ['oracle-review-strict', 'surfaces-review-strict', '365-review-strict', 'variety-review-strict'];
   const title = { why: 'another title', before: '\n## Methodology and limitations\n', after: '\n## How it was measured\n', scenarios };
   assert.equal(problem(title), undefined);
   for (const name of scenarios) {
@@ -224,7 +224,7 @@ test('each intended change is about the maintainer review, the help or a message
     }
   }
   assert.match(String(problem({ ...title, after: title.before })), /changes nothing/);
-  assert.match(String(problem({ ...title, scenarios: scenarios.slice(1) })), /the references that write it are those of oracle-review-strict, 365-review-strict, variety-review-strict, not 365-review-strict, variety-review-strict/);
+  assert.match(String(problem({ ...title, scenarios: scenarios.slice(1) })), /the references that write it are those of oracle-review-strict, surfaces-review-strict, 365-review-strict, variety-review-strict, not surfaces-review-strict, 365-review-strict, variety-review-strict/);
   // The reports have rules in general mode, and do not change in strict mode
   assert.match(String(problem({ ...title, scenarios: ['oracle-text', 'oracle-text-strict', ...scenarios] })), /it names reports.*: oracle-text, oracle-text-strict$/);
 });
