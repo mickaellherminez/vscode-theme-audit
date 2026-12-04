@@ -188,9 +188,12 @@ describe('thresholds', () => {
   });
 
   test('the icons of the Activity Bar follow the minimum of non-text elements, and the text of its badge the one of text', () => {
-    const labels = ['activityBar.foreground / activityBar.background', 'activityBar.inactiveForeground / activityBar.background', 'activityBarBadge.foreground / activityBarBadge.background'];
+    // Each mode has its own icons: those of the Modern UI in general mode, and of the classic layout in strict mode
+    const badge = 'activityBarBadge.foreground / activityBarBadge.background';
+    const labels = ['modernActivityBarItem.activeForeground / active item', 'activityBar.inactiveForeground / modernActivityBar.background', badge];
+    const classic = ['activityBar.foreground / activityBar.background', 'activityBar.inactiveForeground / activityBar.background', badge];
     const minimums = (thresholds: Record<string, number>, strict = false) => (
-      Object.fromEntries(audit(extension({ thresholds }), { strict }).themes.map((theme) => [theme.uiTheme, labels.map((label) => theme.checks?.find((check) => check.label === label)?.minimum)]))
+      Object.fromEntries(audit(extension({ thresholds }), { strict }).themes.map((theme) => [theme.uiTheme, (strict ? classic : labels).map((label) => theme.checks?.find((check) => check.label === label)?.minimum)]))
     );
     // In every theme type: the minimums of the text no longer change the icons, and the one of non-text elements does
     assert.deepEqual(minimums({ text: 5, enhancedText: 8 }), { 'vs': [3, 3, 5], 'vs-dark': [3, 3, 5], 'hc-black': [3, 3, 8], 'hc-light': [3, 3, 8] });
@@ -200,6 +203,13 @@ describe('thresholds', () => {
     // The inactive icons of Oracle Dark have 3.42:1
     const inactive = (thresholds: Record<string, number>) => dark(audit(extension({ thresholds }))).checks?.find((check) => check.label === labels[1])?.status;
     assert.deepEqual([inactive({ text: 5 }), inactive({ nonText: 3.5 })], ['pass', 'fail']);
+  });
+
+  test('a text that VS Code dims stays an information, with the minimum of the configuration', () => {
+    const dimmed = (enhancedText: number) => audit(extension({ thresholds: { enhancedText } })).themes
+      .flatMap((theme) => (theme.checks ?? []).filter((check) => check.information === true && typeof check.minimum === 'number').map((check) => [theme.uiTheme, check.minimum, check.status]));
+    assert.deepEqual(dimmed(8), [['hc-black', 8, 'fail'], ['hc-light', 8, 'fail'], ['hc-light', 8, 'fail']]);
+    assert.deepEqual(dimmed(2), [['hc-black', 2, 'pass'], ['hc-light', 2, 'pass'], ['hc-light', 2, 'pass']]);
   });
 
   test('a lowered threshold gives a warning, and the pairs follow the CIEDE2000 one', () => {

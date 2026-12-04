@@ -13,6 +13,7 @@ import { textReport } from '../src/report.ts';
 import type { Report, ThemeReport } from '../src/report.ts';
 import { drawn, expectedOutput, expectedReport, reportDifferences, unusedRules, unusedTextChanges } from './golden-control.ts';
 import type { Expected, Writers } from './golden-control.ts';
+import { RULES } from './golden-rules.ts';
 import type { Measure, Rule, TextChange } from './golden-rules.ts';
 import { ROOT, compareOutput, readManifest, storedText } from './golden.ts';
 
@@ -557,7 +558,7 @@ describe('a contrast given for information', () => {
     // No failure is listed, and only the line of the counts changes
     for (const format of ['text', 'markdown'] as const) {
       const written = output(`information-${format}`);
-      assert.equal(expectedOutput(expected, format, written, { changes: [] }), written.replace('297 pass, 0 fail', '296 pass, 0 fail, 1 style of WCAG 1.4.1 missing (information)'));
+      assert.equal(expectedOutput(expected, format, written), written.replace('297 pass, 0 fail', '296 pass, 0 fail, 1 text that VS Code dims below the minimum (information)'));
     }
   });
 
@@ -620,7 +621,10 @@ describe('a text of the reports changes on purpose, and is declared by itself', 
   };
   // The focus indicator of Oracle Dark, which passed, is below the minimum of this rule, for information
   const expected = expect(oracle, [FOCUS]);
-  const published: Writers = { text: textReport, markdown: markdownReport };
+  // The functions of the reference, made from those of the sources, which have their own words for these results
+  const published = Object.fromEntries(Object.entries({ text: textReport, markdown: markdownReport }).map(([name, write]) => [name, (report: Report) => write({
+    ...report, themes: report.themes.map((theme) => (theme.checks ? { ...theme, checks: theme.checks.map((check) => (isAbout(check) ? { ...check, ...change.like } : check)) } : theme)),
+  })])) as unknown as Writers;
 
   for (const format of ['text', 'markdown'] as const) {
     const written = output(`oracle-${format}`);
@@ -633,7 +637,7 @@ describe('a text of the reports changes on purpose, and is declared by itself', 
       // With the functions of the reference too, which write these results as the change says
       assert.equal(expectedOutput(expected, format, written, { published, changes: [change] }), wanted);
       // It is needed: without it, the text is the one of the reference
-      assert.equal(expectedOutput(expected, format, written, { changes: [] }), written.replace(counts, counts.replace('232 pass', '231 pass').replace('7 styles', '8 styles')));
+      assert.equal(expectedOutput(expected, format, written, { sources: published, changes: [] }), written.replace(counts, counts.replace('232 pass', '231 pass').replace('7 styles', '8 styles')));
     });
     test(`the sources do not write such a result of the ${format} report for the control`, () => {
       // Sources that would write these results in another way, or fail on them: the control does not ask them
@@ -679,6 +683,11 @@ describe('a text of the reports changes on purpose, and is declared by itself', 
     assert.ok(long.endsWith(`${end}\n`) && Buffer.byteLength(long) <= 60_000 && all.startsWith(body(long)) && body(long).endsWith('\n'));
     const next = all.slice(body(long).length).split('\n')[0] ?? '';
     assert.ok(next !== '' && Buffer.byteLength(long) + Buffer.byteLength(next) + 1 > 60_000);
+    // The text that the sources really write, for the texts that VS Code dims, is cut at the same place
+    const real = expect(twice, RULES);
+    const shown = expectedOutput(real, 'markdown', written);
+    assert.ok(shown.includes('1 text that VS Code dims below the minimum (information)') && shown.includes('**Details truncated:**'));
+    assert.equal(markdownReport(real.report), shown);
     // A shorter one would leave room for lines that the reference does not give
     assert.throws(() => expectedOutput(both, 'markdown', written, { changes: [{ ...change, text: () => ({ before: counted(8), after: '' }) }] }), /a shorter text in a truncated report/);
   });
