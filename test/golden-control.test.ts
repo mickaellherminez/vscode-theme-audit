@@ -1,7 +1,7 @@
-// The automatic control of general mode (test/golden-control.ts), with rules written for these tests only: none of them is
-// about VS Code, except the text that the terminal corrects. The outputs that it must accept are written by hand from
-// those of the reference, with colors that the theme files give, or that VS Code showed, and contrasts computed apart, so
-// that the control does not prove itself.
+// The automatic control of general mode (test/golden-control.ts), with rules written for these tests only: none of them
+// is about VS Code, except the text that the terminal corrects. The outputs that it must accept are written by hand from
+// those of the reference, with colors that the theme files give, or that VS Code showed, and contrasts computed apart,
+// so that the control does not prove itself.
 
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -223,8 +223,8 @@ test('the configuration applies to the result of a rule: its thresholds, and its
 });
 
 describe('a text that the terminal corrects', () => {
-  // VS Code 1.147.0 shows #B798F7 for the selected text #6524E9 on #65116E, with both renderers of its terminal: read on the
-  // screen. The other colors are those that the same steps of 10% give for another ratio, computed apart, like each contrast.
+  // VS Code 1.147.0 shows #B798F7 for the selected text #6524E9 on #65116E, with both renderers of its terminal: read on
+  // the screen. #D7C5FC is what the same steps of 10% give for 7:1, computed apart, like each contrast.
   const LABEL = 'Terminal: selected text';
   const [DARK, HIGH_CONTRAST] = ['Surfaces Dark', 'Surfaces High Contrast Dark'];
   const shown = { value: 4.760282468614882, colors: ['#B798F7', '#65116E'] } satisfies Partial<Check>;

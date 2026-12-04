@@ -162,6 +162,15 @@ test('what works well is measured, complete, and reaches its minimum', async () 
   writeFileSync(ignore, JSON.stringify({ ignore: [{ pair: ['test passed', 'test failed'], reason: 'r' }, { check: 'Editor: text / background', reason: 'r' }] }));
   const ignored = await observe({ colors: { 'editor.foreground': '#585B70', 'testing.iconPassed': '#A6E3A1', 'testing.iconFailed': '#A6E0A1' } }, { config: ignore });
   assert.doesNotMatch(ignored.part('What already works well'), /Editor text|Passed and failed tests/);
+  // The line numbers are a main measure in both modes: on the gutter in general mode, with or without a color of its own,
+  // even transparent, and on the editor in strict mode
+  const numbers = { 'editorLineNumber.foreground': '#9399B2' };
+  const line = (entry: Review) => /^- \*\*Line numbers:\*\* [^(]*/m.exec(entry.part('What already works well'))?.[0];
+  for (const [colors, strict, ratio] of [
+    [numbers, false, '5.81'], [numbers, true, '5.81'], [{ ...numbers, 'editorGutter.background': '#11111B' }, false, '6.64'],
+    [{ ...numbers, 'editorGutter.background': '#11111B' }, true, '5.81'], [{ ...numbers, 'editorGutter.background': '#11111B80' }, false, '6.28'],
+  ] as const) assert.equal(line(await observe({ colors }, { strict })), `- **Line numbers:** ${ratio}:1, for a minimum of 4.5:1 `, JSON.stringify([colors, strict]));
+  assert.equal(line(await observe({ colors: { ...numbers, 'editorGutter.background': '#6C7086' } })), undefined, 'below its minimum on the gutter');
   // Strict mode measures few colors of this theme: the pairs that have none are not said to be distinct
   const strict = await audit(`${ORACLE}/dark.json`, { strict: true });
   assert.doesNotMatch(strict.part('What already works well'), /pairs|difference/);
@@ -181,9 +190,11 @@ const MIXED = 'Theme colors combined with defaults';
 const DEFAULTS = 'Default-provided colors';
 
 test('each ratio is in the group of what its two colors come from, with a step that fits', async () => {
-  const entry = await observe({ colors: { 'editorLineNumber.foreground': '#585B70', 'activityBarBadge.background': '#89DCEB', 'sideBar.background': '#181825' } });
+  const colors = { 'editorLineNumber.foreground': '#585B70', 'activityBarBadge.background': '#89DCEB', 'sideBar.background': '#181825' };
+  const entry = await observe({ colors: { ...colors, 'editorGutter.background': '#1E1E2E' } });
   const { group, labels } = groups(entry);
   assert.ok(labels(THEME).includes('Line numbers'));
+  assert.ok(groups(await observe({ colors })).labels(MIXED).includes('Line numbers'), 'the default of the gutter reads the background of the editor');
   assert.ok(labels(MIXED).includes('activityBarBadge.foreground / activityBarBadge.background'));
   assert.ok(labels(MIXED).includes('Agent sessions: badges'), 'its default reads a color of the theme');
   assert.ok(labels(DEFAULTS).includes('input.placeholderForeground / input.background'));
@@ -234,7 +245,7 @@ test('the next step names a key of colors, or a rule, only where one gives the c
   const rules = groups(await observe({ tokenColors: [{ scope: 'comment', settings: { foreground: '#45475A' } }], semanticHighlighting: true, semanticTokenColors: { parameter: '#45475A' } }));
   assert.ok(rules.labels(THEME).includes('Token: comment') && rules.labels(THEME).includes('Semantic: parameter'));
   assert.match(step(rules.group(THEME)), / These colors are set in `colors`, `tokenColors` and `semanticTokenColors`\.$|These colors are set in `tokenColors`, `colors` and `semanticTokenColors`\.$/);
-  const keys = groups(await observe({ colors: { 'editorLineNumber.foreground': '#585B70' } }));
+  const keys = groups(await observe({ colors: { 'editorLineNumber.foreground': '#585B70', 'editorGutter.background': '#1E1E2E' } }));
   assert.match(step(keys.group(THEME)), / These colors are set in `colors`\.$/);
   // A scope without rule takes a rule, not a key of colors
   const plain = await observe({ colors: { 'editor.foreground': '#585B70', 'editor.selectionBackground': '#313244' } });

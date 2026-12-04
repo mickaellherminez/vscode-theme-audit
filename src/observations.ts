@@ -111,8 +111,9 @@ export function* atAGlance(observed: ObservedTheme): Generator<string> {
 /** Measures that everyone looks at, by the keys that they ask for: given only when they reach their minimum. */
 const MAIN_MEASURES: readonly [string, string, string][] = [
   ['Editor text', 'editor.foreground', 'editor.background'], ['Terminal text', 'terminal.foreground', 'terminal.background'],
-  ['Line numbers', 'editorLineNumber.foreground', 'editor.background'], ['Cursor', 'editorCursor.foreground', 'editor.background'],
-  ['Focus indicator', 'focusBorder', 'editor.background'],
+  // General mode measures them on the gutter, and strict mode on the editor
+  ['Line numbers', 'editorLineNumber.foreground', 'editorGutter.background'], ['Line numbers', 'editorLineNumber.foreground', 'editor.background'],
+  ['Cursor', 'editorCursor.foreground', 'editor.background'], ['Focus indicator', 'focusBorder', 'editor.background'],
 ];
 const PAIR_GROUPS: Partial<Record<Area, string>> = {
   syntax: 'Syntax color distinctions', editor: 'Diagnostic indicators and gutter changes', testing: 'Passed and failed tests', git: 'Git graph lines',
