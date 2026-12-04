@@ -5,8 +5,8 @@
 // references again from npm, and compares the sources with 0.2.2 on other inputs, such as a private corpus.
 //
 // A change made on purpose is declared, and nothing else may change: in the reports of general mode, the results that
-// test/golden-rules.ts names (test/golden-control.ts computes the report expected); in the maintainer review, the help
-// and the messages, the texts of INTENDED_CHANGES; in the reports of strict mode, nothing.
+// test/golden-rules.ts names (test/golden-control.ts computes the report expected), not the wording; in the maintainer
+// review, the help and the messages, the texts of INTENDED_CHANGES; in the reports of strict mode, nothing.
 //
 // Two differences are replaced, each where it is checked: the version of the tool, at the places where each format
 // writes it, and the folder where the command runs, at the start of the absolute paths of stderr. A third one is

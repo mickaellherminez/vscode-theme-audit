@@ -4,8 +4,9 @@
 // A pull request that corrects a measure adds one rule for each check that it changes. The rule gives the check as the
 // reference names it and what it becomes; test/golden-control.ts measures it again from the theme files, and the sources
 // must write that result, at the same place. Everything else stays as the reference wrote it: the order of the checks,
-// the pairs, achromatopsia, the warnings and the errors. A difference without a rule fails, a rule that the sources do
-// not apply fails, and so does a rule that changes no result of the scenarios: it needs a scenario that it changes.
+// the pairs, achromatopsia, the warnings, the errors, and the wording of the text and Markdown reports. A difference
+// without a rule fails, a rule that the sources do not apply fails, and so does a rule that changes no result of the
+// scenarios: it needs a scenario that it changes.
 //
 //   {
 //     task: 'Part 2, Git colors of a selected file (#68)',

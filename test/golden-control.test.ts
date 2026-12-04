@@ -11,7 +11,7 @@ import { markdownReport } from '../src/markdown.ts';
 import { textReport } from '../src/report.ts';
 import type { Report, ThemeReport } from '../src/report.ts';
 import { expectedOutput, expectedReport, reportDifferences, unusedRules } from './golden-control.ts';
-import type { Expected } from './golden-control.ts';
+import type { Expected, Writers } from './golden-control.ts';
 import type { Measure, Rule } from './golden-rules.ts';
 import { ROOT, compareOutput, readManifest, storedText } from './golden.ts';
 
@@ -236,6 +236,43 @@ test('the exit code follows the results', () => {
   assert.deepEqual(codes, [[0, 0, 0], [1, light, light], [0, 0, 0]]);
   // A theme that cannot be read keeps its own
   assert.equal(expect(output('unreadable-theme-json'), [cursor(22, false)]).exitCode, 2);
+});
+
+describe('for the same results, the text and Markdown reports keep the wording of the reference', () => {
+  // Two changes of the sources that only show in general mode. The sources also write the expected report, so that once a
+  // rule applies, the same change is on both sides: only the report of the reference, written again, shows it.
+  const sources: Writers = {
+    text: (report) => (report.strict ? textReport(report) : textReport(report).replace('\n', ', general\n')),
+    markdown: (report) => markdownReport(report).replace('\nMode: general.\n', '\nMode: general audit.\n'),
+  };
+  for (const [format, line] of [['text', 1], ['markdown', 8]] as const) {
+    test(`a change of the ${format} report in general mode is refused, without a rule and with rules`, () => {
+      // In strict mode, the sources still write the report of the reference
+      assert.equal(sources[format](JSON.parse(output('oracle-json-strict')) as Report), output(`oracle-${format}-strict`));
+      const message = new RegExp(`for the same results, the ${format} report is not the one that .* writes, at line ${String(line)}:`);
+      for (const rules of [[], TEST_RULES]) {
+        assert.throws(() => expectedOutput(expect(oracle, rules), format, output(`oracle-${format}`), { sources }), message);
+      }
+    });
+  }
+
+  test('the functions of the reference also show a change about a kind of result that it never gives', () => {
+    // A contrast for information, left out of the counts: the references have none, so their reports stay the same
+    const counted = (report: Report): Report => ({
+      ...report, themes: report.themes.map((theme) => ({ ...theme, checks: (theme.checks ?? []).filter((check) => check.information !== true || typeof check.minimum === 'string') })),
+    });
+    const wrong: Writers = { text: (report) => textReport(counted(report)), markdown: (report) => markdownReport(counted(report)) };
+    const published: Writers = { text: textReport, markdown: markdownReport };
+    const expected = expect(oracle, [FOCUS]);
+    for (const format of ['text', 'markdown'] as const) {
+      const actual = wrong[format](expected.report);
+      const wanted = (writers: { sources: Writers; published?: Writers }) => expectedOutput(expected, format, output(`oracle-${format}`), writers);
+      assert.notEqual(wanted({ sources: wrong, published }), actual);
+      assert.equal(wanted({ sources: wrong, published }), published[format](expected.report));
+      // Without them, as in the golden tests, the change is on both sides: only --compare has these functions
+      assert.equal(wanted({ sources: wrong }), actual);
+    }
+  });
 });
 
 test('the control refuses what it cannot compare', () => {

@@ -11,24 +11,26 @@
 //                                              or .vsix): the text, JSON and Markdown reports in both modes, and the
 //                                              maintainer review in strict mode. Print only whether the sources give
 //                                              the exit code and the bytes of 0.2.2, with what test/golden-rules.ts
-//                                              declares in general mode. With --out, write both outputs of each
-//                                              difference into that folder, which must be outside the repository. For a
-//                                              private corpus: the printed lines name no theme, no input and no result.
+//                                              declares in general mode, as 0.2.2 itself would write it. With --out,
+//                                              write both outputs of each difference into that folder, which must be
+//                                              outside the repository. For a private corpus: the printed lines name no
+//                                              theme, no input and no result.
 
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { extractVsix } from '../src/vsix.ts';
 import { expectedOutput, expectedReport, reportDifferences, unusedRules } from '../test/golden-control.ts';
-import type { Expected, PathOf } from '../test/golden-control.ts';
+import type { Expected, PathOf, Writers } from '../test/golden-control.ts';
 import { RULES } from '../test/golden-rules.ts';
 import {
-  CWD, GOLDEN, MANIFEST, MAX_BYTES, MEASURE_TOLERANCE, REFERENCE, ROOT, SCENARIOS, commandCwd, compareOutput, environment, pool, readManifest, run, storedOutput,
-  storedText, sameEnvironment, withCwdPlaceholder, withReferenceVersion, writeOutput,
+  CWD, GOLDEN, MANIFEST, MAX_BYTES, MEASURE_TOLERANCE, REFERENCE, ROOT, SCENARIOS, commandCwd, compareOutput, environment, firstDifference, pool, readManifest,
+  run, storedOutput, storedText, sameEnvironment, withCwdPlaceholder, withReferenceVersion, writeOutput,
 } from '../test/golden.ts';
 import type { Manifest, ReportFormat, Run, Scenario, Stdout, StoredOutput } from '../test/golden.ts';
 
@@ -183,6 +185,12 @@ function converted(result: Run, stdout: Stdout, version: string): string | undef
   }
 }
 
+/** The functions of 0.2.2 that write the text and Markdown reports, from the package of npm. */
+async function publishedWriters(cli: string): Promise<Writers> {
+  const published = await import(pathToFileURL(join(dirname(cli), 'index.js')).href) as { textReport: Writers['text']; markdownReport: Writers['markdown'] };
+  return { text: published.textReport, markdown: published.markdownReport };
+}
+
 /** Where the files that the reports name for an input are: those of a .vsix are extracted, when a rule needs them. */
 async function pathsOf(input: string, temp: string): Promise<PathOf> {
   const path = resolve(input);
@@ -198,20 +206,21 @@ interface Comparison {
   old: Run;
   now: Run;
   result: 'identical' | 'declared' | 'different';
-  /** For --out: what differs, in a JSON report of general mode. */
+  /** For --out: what differs, in a report of general mode. */
   why: string[];
 }
 
-function compareRun(variant: Variant, old: Run, now: Run, expected: Expected | Error | undefined, version: string): Comparison {
+function compareRun(variant: Variant, old: Run, now: Run, expected: Expected | Error | undefined, published: Writers, version: string): Comparison {
   const output = converted(now, variant.stdout, version);
   const identical = old.exitCode === now.exitCode && old.stdout === output && old.stderr === now.stderr;
   const is = (result: Comparison['result'], why: string[] = []): Comparison => ({ variant, old, now, result, why });
   if (variant.general === undefined || expected === undefined) return is(identical ? 'identical' : 'different');
   if (expected instanceof Error) return is('different', [expected.message]);
   try {
-    const wanted = expectedOutput(expected, variant.general, old.stdout);
+    const wanted = expectedOutput(expected, variant.general, old.stdout, { published });
     if (expected.exitCode === now.exitCode && wanted === output && old.stderr === now.stderr) return is(identical ? 'identical' : 'declared');
-    return is('different', variant.general === 'json' && output !== undefined ? reportDifferences(expected, output) : []);
+    if (output === undefined || output === wanted) return is('different');
+    return is('different', variant.general === 'json' ? reportDifferences(expected, output) : [`the ${variant.general} report is not the one expected, at ${firstDifference(wanted, output)}`]);
   } catch (error) {
     return is('different', [error instanceof Error ? error.message : String(error)]);
   }
@@ -220,6 +229,7 @@ function compareRun(variant: Variant, old: Run, now: Run, expected: Expected | E
 async function compare(cli: string, temp: string, out: string | undefined): Promise<number> {
   const version = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
   if (out !== undefined) mkdirSync(out, { recursive: true });
+  const published = await publishedWriters(cli);
   console.log(`sources ${version} against ${REFERENCE.version}, with ${RULES.length === 0 ? 'no declared change' : `${String(RULES.length)} rules`}`);
   const counts = { identical: 0, declared: 0, different: 0 };
   const reports: Expected[] = [];
@@ -242,7 +252,7 @@ async function compare(cli: string, temp: string, out: string | undefined): Prom
     if (expected !== undefined && !(expected instanceof Error)) reports.push(expected);
     const results = VARIANTS.flatMap((variant, i) => {
       const both = runs[i];
-      return both ? [compareRun(variant, both.old, both.now, expected, version)] : [];
+      return both ? [compareRun(variant, both.old, both.now, expected, published, version)] : [];
     });
     const of = (result: Comparison['result']) => results.filter((r) => r.result === result);
     for (const result of ['identical', 'declared', 'different'] as const) counts[result] += of(result).length;

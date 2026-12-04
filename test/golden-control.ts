@@ -7,8 +7,9 @@
 // What a rule declares is measured here from its keys, never read in the report of the sources: the two colors as they
 // show, their contrast and the status, then the thresholds and the exceptions of the configuration. The summaries and
 // the exit code are counted again from the results. The text and Markdown reports are written from the same data as the
-// JSON report: the control checks that the sources still write those of the reference from its JSON report, then writes
-// the expected ones from the expected report.
+// JSON report. The control first checks that the sources still write those of the reference from its JSON report, byte
+// for byte: no rule can change their wording. Then it writes the expected ones from the expected report, with the
+// functions of the sources in the golden tests, which run without npm, and with those of the reference in --compare.
 //
 // The control uses the functions of the package that read a theme, find the color of a key, compose and compare two
 // colors, and apply a configuration, which have their own tests. It proves that the sources do what the rules say, not
@@ -152,19 +153,34 @@ export function expectedReport(json: string, rules: readonly Rule[], pathOf: Pat
   };
 }
 
+/** The functions that write the text and Markdown reports. */
+export interface Writers {
+  text: (report: Report) => string;
+  markdown: (report: Report) => string;
+}
+
+const SOURCES: Writers = { text: textReport, markdown: markdownReport };
+
 /** A report in a format, as the command writes it. */
-const write = (report: Report, format: ReportFormat): string => (
-  format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : format === 'markdown' ? markdownReport(report) : textReport(report)
+const write = (report: Report, format: ReportFormat, writers: Writers): string => (
+  format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : writers[format](report)
 );
 
 /**
  * What the sources must write in a format, where the reference wrote `output`. Throws when they no longer write that
- * output from the JSON report of the reference: the text or Markdown report has changed, for the same results.
+ * output from the JSON report of the reference: the text or Markdown report has changed, for the same results. Without
+ * this, a rule would hide that change, since the functions of the sources then write both reports that are compared.
+ *
+ * `published` are the functions of the reference itself: with them, a change also shows when it is only about a kind of
+ * result that the reference never gives, and that a rule adds.
  */
-export function expectedOutput({ reference, report, changed }: Expected, format: ReportFormat, output: string): string {
-  const again = write(reference, format);
+export function expectedOutput(
+  { reference, report, changed }: Expected, format: ReportFormat, output: string,
+  { sources = SOURCES, published = sources }: { sources?: Writers; published?: Writers } = {},
+): string {
+  const again = write(reference, format, sources);
   if (again !== output) throw new Error(`for the same results, the ${format} report is not the one that ${REFERENCE.version} writes, at ${firstDifference(output, again)}`);
-  return changed.size === 0 ? output : write(report, format);
+  return changed.size === 0 ? output : write(report, format, published);
 }
 
 /** The rules that change no result of these reports: nothing shows that the sources apply them. */
