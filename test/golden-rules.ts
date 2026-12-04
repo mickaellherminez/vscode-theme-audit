@@ -44,6 +44,12 @@ export interface Measure {
    * the color above. It is not the minimum of the check, which is 7 in high contrast. Without it, no correction.
    */
   terminalContrast?: number;
+  /**
+   * For a text that VS Code itself draws partly transparent, whatever the theme: its opacity, in percent, such as 60 for
+   * `opacity: 0.6` in a style sheet. The color measured is then the one that shows: the exact mix, rounded once for each
+   * channel, the halves up, as on the screen. A color that is transparent in the theme keeps its own transparency too.
+   */
+  opacity?: number;
   /** The minimum, the same in every theme type or one for each, before the thresholds of a configuration. */
   minimum: number | Readonly<Record<UiTheme, number>>;
   /** Whether the result is given for information, and never a failure. */

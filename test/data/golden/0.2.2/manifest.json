@@ -459,6 +459,73 @@
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     },
+    "modern-ui-text": {
+      "args": [
+        "test/data/golden/fixtures/modern-ui"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 24191,
+        "sha256": "16e22706b9bb393fd3f423d05896c9fff0a57776098236e0414f5bc165e78994",
+        "file": "modern-ui-text.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "modern-ui-text-strict": {
+      "args": [
+        "test/data/golden/fixtures/modern-ui",
+        "--strict"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 45769,
+        "sha256": "d7dd4a8d563371b5e54deb1b1c7598d28f8b4948424188fe0bca956b838579cc",
+        "file": "modern-ui-text-strict.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "modern-ui-json": {
+      "args": [
+        "test/data/golden/fixtures/modern-ui",
+        "--json"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 481195,
+        "sha256": "4b0058cee511407b7df805d0fe6fd4c0bd6fd59c429b2ce8923b28a1bd7cd3d1",
+        "file": "modern-ui-json.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "modern-ui-markdown": {
+      "args": [
+        "test/data/golden/fixtures/modern-ui",
+        "--format=markdown"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 34519,
+        "sha256": "cb406ed37e97e4aabd0bcf9a5ea2ef8e8abbe74350cbfa69052928c63565185a",
+        "file": "modern-ui-markdown.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "unreadable-theme-text": {
       "args": [
         "test/data/golden/fixtures/extension"

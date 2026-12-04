@@ -5,14 +5,14 @@
 // a result, the output expected is the one of the reference itself.
 //
 // What a rule declares is measured here from its keys, never read in the report of the sources: the two colors as they
-// show, with the correction of the terminal when the rule declares it, their contrast and the status, then the
-// thresholds and the exceptions of the configuration. The summaries and the exit code are counted again from the
-// results, and so are the warnings about the exceptions that name nothing, or only results that pass. The text and
-// Markdown reports are written from the same data as the JSON report. The control first checks that the sources still
-// write those of the reference from its JSON report, byte for byte: no rule can change their wording. Then it writes the
-// expected ones from the expected report, with the functions of the sources in the golden tests, which run without npm,
-// and with those of the reference in --compare. Where a rule gives a kind of result that the reference never gives, it
-// replaces the texts that TEXT_CHANGES declares, and no function of the sources writes that kind of result for it.
+// show, with the correction of the terminal or the opacity that VS Code gives when the rule declares it, their contrast
+// and the status, then the thresholds and the exceptions of the configuration. The summaries and the exit code are counted
+// again from the results, and so are the warnings about the exceptions that name nothing, or only results that pass. The
+// text and Markdown reports are written from the same data as the JSON report. The control first checks that the sources
+// still write those of the reference from its JSON report, byte for byte: no rule can change their wording. Then it writes
+// the expected ones from the expected report, with the functions of the sources in the golden tests, which run without
+// npm, and with those of the reference in --compare. Where a rule gives a kind of result that the reference never gives,
+// it replaces the texts that TEXT_CHANGES declares, and no function of the sources writes that kind of result for it.
 //
 // The control uses the functions of the package that read a theme, find the color of a key, compose and compare two
 // colors, correct a text as the terminal does, and apply a configuration, which have their own tests. It proves that the
@@ -63,8 +63,20 @@ function themeColors(file: string, uiTheme: UiTheme): WorkbenchColors {
   return new WorkbenchColors(loadTheme(file), uiTheme, { ...VSCODE_COLORS, ...contributed });
 }
 
+/**
+ * A color drawn with an opacity in percent over an opaque one, as the screen shows it. Computed with whole numbers, so that
+ * a channel exactly halfway is seen as such: 165 at 50% over 0 is 82.5, which shows as 83.
+ */
+export function drawn(color: string, on: string, opacity: number): string {
+  const { rgb, alpha } = parse(color);
+  const [top, under] = [rgb, parse(on).rgb].map((channels) => channels.map((v) => Math.round(v * 255))) as [number[], number[]];
+  const [part, whole] = [Math.round(alpha * 255) * opacity, 255 * 100];
+  const mixed = top.map((v, i) => Math.floor((2 * (v * part + (under[i] ?? 0) * (whole - part)) + whole) / (2 * whole)));
+  return `#${mixed.map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
 /** The check that a rule gives for a theme, before its configuration. */
-function measure({ label, color, on, terminalContrast, minimum, information }: Measure, colors: WorkbenchColors, uiTheme: UiTheme): Check {
+function measure({ label, color, on, terminalContrast, opacity, minimum, information }: Measure, colors: WorkbenchColors, uiTheme: UiTheme): Check {
   const find = (key: Key) => [key].flat().map((name) => colors.get(name).color).find((found) => found !== undefined);
   // Each color over the one under it, from the last one, whose transparency the audit ignores. A color that is not
   // there, or that is transparent over nothing, gives a missing result.
@@ -73,7 +85,8 @@ function measure({ label, color, on, terminalContrast, minimum, information }: M
   );
   const [last, ...closer] = on.map(find).reverse();
   const under = closer.reduce((below, top) => place(top, below), last === undefined ? undefined : over(last, last));
-  const top = under === undefined ? undefined : place(find(color), under);
+  const text = find(color);
+  const top = under === undefined ? undefined : opacity === undefined || text === undefined ? place(text, under) : drawn(text, under, opacity);
   const needed = typeof minimum === 'number' ? minimum : minimum[uiTheme];
   const more = information ? { information: true as const } : {};
   if (top === undefined || under === undefined) return { label, value: null, minimum: needed, status: 'missing', ...more };

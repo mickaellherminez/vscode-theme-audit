@@ -107,6 +107,12 @@ export const SCENARIOS: readonly Scenario[] = [
   // other scenarios or in the corpus
   scenario('surfaces-json', [`${FIXTURES}/surfaces`, '--json'], 'json', 1),
   scenario('surfaces-json-strict', [`${FIXTURES}/surfaces`, '--json', '--strict'], 'json', 1),
+  // Four themes, one per type, where the Modern UI of VS Code shows other colors than its classic layout. Strict mode
+  // measures the classic layout
+  scenario('modern-ui-text', [`${FIXTURES}/modern-ui`], 'text', 1),
+  scenario('modern-ui-text-strict', [`${FIXTURES}/modern-ui`, '--strict'], 'text', 1),
+  scenario('modern-ui-json', [`${FIXTURES}/modern-ui`, '--json'], 'json', 1),
+  scenario('modern-ui-markdown', [`${FIXTURES}/modern-ui`, '--format=markdown'], 'markdown', 1),
   // An extension with its own .vscode-theme-audit.json, a theme that can be read and one that cannot: exit code 2,
   // with the report
   scenario('unreadable-theme-text', [`${FIXTURES}/extension`], 'text', 2),

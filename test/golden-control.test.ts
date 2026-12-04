@@ -11,7 +11,7 @@ import type { Check } from '../src/audit.ts';
 import { markdownReport } from '../src/markdown.ts';
 import { textReport } from '../src/report.ts';
 import type { Report, ThemeReport } from '../src/report.ts';
-import { expectedOutput, expectedReport, reportDifferences, unusedRules, unusedTextChanges } from './golden-control.ts';
+import { drawn, expectedOutput, expectedReport, reportDifferences, unusedRules, unusedTextChanges } from './golden-control.ts';
 import type { Expected, Writers } from './golden-control.ts';
 import type { Measure, Rule, TextChange } from './golden-rules.ts';
 import { ROOT, compareOutput, readManifest, storedText } from './golden.ts';
@@ -451,6 +451,84 @@ describe('for the same results, the text and Markdown reports keep the wording o
       // Without them, as in the golden tests, the change is on both sides: only --compare has these functions
       assert.equal(wanted({ sources: wrong }), actual);
     }
+  });
+});
+
+describe('a text that VS Code draws partly transparent', () => {
+  // The two high contrast themes of modern-ui, where VS Code 1.147.0 shows these colors: read on the screen. The contrasts
+  // are computed apart.
+  const [DARK, LIGHT] = ['Modern UI High Contrast Dark', 'Modern UI High Contrast Light'];
+  const [TAB, CENTER] = ['tab.inactiveForeground / tab.inactiveBackground', 'Command center: text'];
+  const json = output('modern-ui-json');
+  const hc = (before: string, after: Omit<Measure, 'minimum' | 'information'>): Rule => ({ ...rule(before, { ...after, minimum: 7, information: false }), types: ['hc-black', 'hc-light'] });
+  const tab = { label: 'Test: tab', color: 'foreground', on: [['editorGroupHeader.connectedTabsBackground', 'editor.background'], 'editor.background'] };
+  const center = { label: CENTER, color: 'commandCenter.foreground', on: ['titleBar.activeBackground', 'editor.background'] };
+  const rules = [hc(TAB, { ...tab, opacity: 50 }), hc(CENTER, { ...center, opacity: 60 })];
+  const shown: [string, string, string, Check][] = [
+    [DARK, TAB, 'Test: tab', { label: 'Test: tab', value: 3.155141455455107, minimum: 7, status: 'fail', colors: ['#805300', '#000000'] }],
+    [DARK, CENTER, CENTER, { label: CENTER, value: 3.2164446012433516, minimum: 7, status: 'fail', colors: ['#DF9999', '#B00000'] }],
+    [LIGHT, TAB, 'Test: tab', { label: 'Test: tab', value: 3.256062605554633, minimum: 7, status: 'fail', colors: ['#8080FF', '#FFFFFF'] }],
+    [LIGHT, CENTER, CENTER, { label: CENTER, value: 5.352622184957245, minimum: 7, status: 'fail', colors: ['#665C00', '#FFE600'] }],
+  ];
+  /** The report of the reference with these results, and the counts that follow. */
+  const give = (results: readonly (typeof shown)[number][]) => edit(json, (report) => {
+    for (const [name, before, , after] of results) {
+      const theme = themeOf(report, name);
+      const index = indexOf(theme, before);
+      const summary = theme.summary ?? assert.fail();
+      const count = (status: Check['status']) => Number(after.status === status) - Number(theme.checks[index]?.status === status);
+      // The background of an inactive tab has no default in high contrast: the reference does not measure this check
+      summary.missing += count('missing');
+      summary.failed += count('fail');
+      report.summary.failures += count('fail');
+      theme.checks[index] = after;
+    }
+  });
+  const right = give(shown);
+
+  test('the colors that VS Code shows are accepted', () => {
+    // The control computes them: the reference does not give them
+    for (const color of ['#805300', '#DF9999', '#8080FF', '#665C00']) assert.ok(!json.includes(color));
+    const expected = expect(json, rules);
+    assert.ok(accepts(expected, json, right, false));
+    assert.deepEqual(reportDifferences(expected, right), []);
+    assert.deepEqual(expected.changed, new Map(rules.map((r) => [r, 2])));
+  });
+
+  const errors: [string, number, Partial<Check>][] = [
+    ['the color of the theme, at 100%', 1, { value: 7.3787221085306856, status: 'pass', colors: ['#FFFFFF', '#B00000'] }],
+    ['the opacity of another text', 0, { value: 4.0749, colors: ['#996300', '#000000'] }],
+    ['an opacity rounded to 8 bits: 0x80 for 50%', 2, { value: 3.2867, colors: ['#7F7FFF', '#FFFFFF'] }],
+    ['a channel one unit away', 3, { value: 5.3526, colors: ['#665C01', '#FFE600'] }],
+    ['another status', 0, { status: 'pass' }],
+    ['another minimum', 2, { minimum: 3, status: 'pass' }],
+    ['information instead of a failure', 3, { information: true }],
+  ];
+  for (const [error, index, result] of errors) {
+    test(`refused: ${error}`, () => {
+      const wrong = give(shown.map(([name, before, label, after], i) => [name, before, label, i === index ? { ...after, ...result } : after]));
+      const expected = expect(json, rules);
+      for (const exact of [true, false]) assert.ok(!accepts(expected, json, wrong, exact));
+      const [name, , label] = shown[index] ?? assert.fail();
+      assert.ok(reportDifferences(expected, wrong).some((line) => line.startsWith(`${name}: the check "${label}" is not what its rule gives`)), reportDifferences(expected, wrong).join('\n'));
+    });
+  }
+
+  test('refused: an opacity that no rule declares, or that its rule leaves out or gives with another number', () => {
+    for (const [name, list] of Object.entries({
+      none: [], without: [hc(TAB, tab), hc(CENTER, center)], other: [hc(TAB, { ...tab, opacity: 60 }), hc(CENTER, { ...center, opacity: 50 })],
+    })) {
+      assert.ok(!accepts(expect(json, list), json, right, false), name);
+      assert.ok(reportDifferences(expect(json, list), right).length >= 4, name);
+    }
+  });
+
+  test('an exact mix, rounded once for each channel, the halves up', () => {
+    assert.deepEqual([
+      drawn('#FFFFFF', '#000000', 60), drawn('#F0F3F6', '#0A0C10', 60), drawn('#000000', '#FFFFFF', 60), drawn('#010101', '#000000', 50), drawn('#123456', '#FEDCBA', 100), drawn('#123456', '#FEDCBA', 0),
+      // Its own transparency, then the opacity: 0xE6 of 255, and 60% of it
+      drawn('#2F2A20E6', '#E2D9C4', 60), drawn('#FFFFFF00', '#123456', 60),
+    ], ['#999999', '#94979A', '#666666', '#010101', '#123456', '#FEDCBA', '#817A6B', '#123456']);
   });
 });
 
