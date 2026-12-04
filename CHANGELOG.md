@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Fixed
 - `scripts/vscode-inspect.ts`, which records the tokens that VS Code shows in code samples, read only the lines in the window: it now reads a file to its end, one page after the other, and stops if a line is missing. It failed on a file that was still open since the theme before, where it was scrolled: it now starts from its first line. It lost its record when its temporary folder could not be deleted: the record is now written first, and the folder named. It could stop at the first theme with one extension only, since VS Code then chooses a theme itself: it now also gives VS Code an empty extension. The record of the tests, `test/data/vscode-inspect.json`, does not change ([#68](https://github.com/mickaellherminez/vscode-theme-audit/issues/68)).
+- The README and `docs/maintainer-review.md` no longer say that npm may not serve version 0.2.2 ([#68](https://github.com/mickaellherminez/vscode-theme-audit/issues/68)).
 
 ## [0.2.2] - 2026-12-02
 
