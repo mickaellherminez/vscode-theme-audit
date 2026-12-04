@@ -6,7 +6,8 @@
 //
 // A change made on purpose is declared, and nothing else may change: in the reports of general mode, the results that
 // test/golden-rules.ts names (test/golden-control.ts computes the report expected), not the wording; in the maintainer
-// review, the help and the messages, the texts of INTENDED_CHANGES; in the reports of strict mode, nothing.
+// review, the help and the messages, the texts of INTENDED_CHANGES, and for the inputs that are not scenarios the notes
+// of REVIEW_NOTES; in the reports of strict mode, nothing.
 //
 // Two differences are replaced, each where it is checked: the version of the tool, at the places where each format
 // writes it, and the folder where the command runs, at the start of the absolute paths of stderr. A third one is
@@ -185,6 +186,46 @@ export const INTENDED_CHANGES: readonly IntendedChange[] = [
     scenarios: ['surfaces-review-strict'],
   },
 ];
+
+/**
+ * A note that the maintainer review writes next to some results, and that the reference does not write. The intended
+ * changes give the exact text of each scenario, with its measures; this says the same for any input, so that `--compare`
+ * can check the reviews of a corpus. Both must give the same text for the scenarios.
+ */
+export interface ReviewNote {
+  /** The task of the issue that adds it. */
+  task: string;
+  /** Why the review says it. */
+  why: string;
+  /** The labels of the checks, as the review of the reference names them. */
+  checks: readonly string[];
+  /** The note, at the end of the first cell of each row of the review about one of these checks. */
+  note: string;
+}
+
+export const REVIEW_NOTES: readonly ReviewNote[] = [
+  {
+    task: 'Part 2, standard output of a debugged program (#68)',
+    why: 'it has the class info, so the color debugConsole.infoForeground (debugSession.ts, replViewer.ts), which its name does not say',
+    checks: ['Debug console: infoForeground', 'Debug console: infoForeground selected'],
+    note: 'The standard output of a debugged program has this color too.',
+  },
+];
+
+/**
+ * What the sources must write for a strict review of the reference, whatever its input: the same text, with the notes
+ * declared. A row about a measure starts with its checks, then their measure: ``| `<check>`, `<check>`<br>… | … |``.
+ */
+export function withReviewNotes(review: string, notes: readonly ReviewNote[] = REVIEW_NOTES): string {
+  return review.split('\n').map((line) => {
+    const [cell = '', ...others] = line.split(' | ');
+    const [checks = '', ...measure] = cell.split('<br>');
+    if (!checks.startsWith('| `') || measure.length === 0 || others.length === 0) return line;
+    const named = checks.slice('| '.length).split(', ');
+    const added = notes.filter((note) => note.checks.some((check) => named.includes(`\`${check}\``))).map(({ note }) => `<br>${note}`);
+    return [cell + added.join(''), ...others].join(' | ');
+  }).join('\n');
+}
 
 interface Texts {
   stdout: string;

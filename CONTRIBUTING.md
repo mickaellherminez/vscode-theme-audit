@@ -259,7 +259,7 @@ The golden tests fail on any change of these outputs, made on purpose or not. Th
 | Output | Where its changes are declared |
 | --- | --- |
 | Text, JSON and Markdown reports of general mode | `RULES` in [`test/golden-rules.ts`](test/golden-rules.ts): one rule for each check that changes |
-| Maintainer review, help, messages on stderr | `INTENDED_CHANGES` in `test/golden.ts`: the text of 0.2.2 and the one written instead |
+| Maintainer review, help, messages on stderr | `INTENDED_CHANGES` in `test/golden.ts`: the text of 0.2.2 and the one written instead. A note of the review is also in `REVIEW_NOTES`, for the inputs of `--compare` |
 | Text, JSON and Markdown reports of strict mode, version | Nowhere: they do not change |
 
 Today, the rules are those of the measures of general mode that did not match VS Code, and the intended changes are the note of the review on the standard output of a debugged program ([#68](https://github.com/mickaellherminez/vscode-theme-audit/issues/68)).
@@ -294,7 +294,7 @@ Once npm serves the next release, it becomes the reference, in a pull request of
 
 1. In `REFERENCE` of `test/golden.ts`, give its version, its integrity (`npm view vscode-theme-audit@<version> dist.integrity`) and the dependencies of `package-lock.json` at its tag.
 2. Run `node scripts/golden.ts`, which writes its outputs in a folder of their own, and compare it with the previous one (`git diff --no-index test/data/golden/<previous> test/data/golden/<new>`): only the declared changes and the version may differ. Then delete the previous folder.
-3. Empty `RULES` and `INTENDED_CHANGES`, since the new references have these changes.
+3. Empty `RULES`, `INTENDED_CHANGES` and `REVIEW_NOTES`, since the new references have these changes.
 4. Update the version in the comments of `test/golden.ts`, `test/golden.test.ts` and `scripts/golden.ts`, in this document and in [test/data/README.md](test/data/README.md).
 
 ### Comparing other inputs with 0.2.2
@@ -305,9 +305,9 @@ node scripts/golden.ts --compare <input>... [--out <folder>]
 
 Each input, a theme file, an extension folder or a `.vsix`, is audited by 0.2.2 and by the sources, from the current folder and with the same Node.js: the text, JSON and Markdown reports in general and strict mode, and the maintainer review in strict mode, 7 runs each. They are compared byte for byte once the version is replaced as above, and the rules of `test/golden-rules.ts` apply to the reports of general mode, as in the golden tests. Where a rule changes a result, the functions of the published 0.2.2 write the text and Markdown reports that are expected, so that any other wording shows. When there are rules, a `.vsix` is extracted into a temporary folder, to read its themes. A rule that changes no result of these inputs is not an error here.
 
-The intended changes of the review are not applied here: each one names the scenarios whose text it replaces. Today, `--compare` therefore says that the maintainer review of strict mode differs when `debugConsole.infoForeground` is below a minimum, since the review has a note there that 0.2.2 does not write: 7 of the 20 inputs of the corpus. `--out` shows that nothing else differs.
+The intended changes of the review name the scenarios whose text they replace, so `--compare` does not use them. `REVIEW_NOTES` in `test/golden.ts` declares the notes for any input instead: the labels of the checks, and the note that the sources write at the end of the first cell of their rows. The expected review is the one of 0.2.2 with these notes, and nothing else: the script refuses a missing note, a note in another row and another text. The golden tests check that both declarations give the same text for the scenarios.
 
-The script prints, for each input, its number, how many runs are identical, how many have declared changes only, and those that differ. It ends with the totals, the number of results that each task of the rules changes, and the number of rules that change none. It exits with 0 when no run differs, and 1 otherwise. It names no theme, no input and no result, so that its output can be shared even when the inputs are private, such as the themes of the pilot. `--out` writes both outputs of each difference, with the exit code, into a folder that must be outside the repository, and, for a report of general mode, what differs (`*.differences.txt`): the results of a JSON report, or the first line of a text or Markdown report. These files name the themes and give their results: keep them as private as the inputs.
+The script prints, for each input, its number, how many runs are identical, how many have declared changes only, and those that differ. It ends with the totals, the number of results that each task of the rules changes, the number of notes added to the strict reviews, and the number of rules that change none. It exits with 0 when no run differs, and 1 otherwise. It names no theme, no input and no result, so that its output can be shared even when the inputs are private, such as the themes of the pilot. `--out` writes both outputs of each difference, with the exit code, into a folder that must be outside the repository, and, for a report of general mode or the maintainer review of strict mode, what differs from the output expected (`*.differences.txt`): the results of a JSON report, or the first line of a text or Markdown report, or of the review. These files name the themes and give their results: keep them as private as the inputs.
 
 For the corpus:
 
