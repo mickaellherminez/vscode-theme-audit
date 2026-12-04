@@ -3953,7 +3953,7 @@ var UNDOCUMENTED = { policy: "project", undocumented: true };
 var MINIMUMS = {
   text: { value: 4.5, criterion: "1.4.3", policy: "wcag", reason: "text" },
   textHighContrast: { value: 7, criterion: "1.4.6", policy: "project", reason: "the audit asks for enhanced contrast for the text of high contrast themes" },
-  textDimmed: { value: 7, criterion: "1.4.6", policy: "information", reason: "VS Code draws this text partly transparent in high contrast themes, and no color of a theme can reach this value" },
+  textDimmed: { value: 7, criterion: "1.4.6", policy: "information", reason: "VS Code draws this text partly transparent in high contrast themes: at 50%, no text reaches this value, and at 60%, no dark text does" },
   textStrict: { value: 7, criterion: "1.4.6", policy: "strict", reason: "strict mode asks for enhanced contrast for the main text" },
   consoleSelectedText: { value: 4.5, criterion: "1.4.3", policy: "project", reason: "the debug console keeps its colors on the selection: asking for 7 on both backgrounds would make some of them almost black" },
   nonText: { value: 3, criterion: "1.4.11", policy: "wcag", reason: "indicator, border, icon or line" },

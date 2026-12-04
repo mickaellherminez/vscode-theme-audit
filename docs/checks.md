@@ -151,7 +151,12 @@ Such a text has less contrast than the colors that the theme gives. Over every p
 | At 50% | 5.37:1 | 3.97:1 |
 | At 60% | 7.38:1 | 5.74:1 |
 
-No theme can then reach the 7:1 of high contrast for a tab that is not active, nor for the Command Center of a light theme. These two results are information (`"information": true`): the report has their value and their minimum, and they are never failures. The other ones are failures, since a theme can reach the minimum: 4.5:1 for the Command Center in dark and light themes, and 7:1 in `hc-black`, where white text reaches it on a gray title bar up to `#181818`.
+Two results are then always information (`"information": true`): the report has their value and their minimum, and they are never failures.
+
+- **The tabs that are not active, in high contrast themes:** no text reaches 7:1 at 50%.
+- **The Command Center of `hc-light` themes:** no dark text reaches 7:1 at 60%. The type of the theme decides, not its colors, so this is also true with a dark title bar, where a light text can reach 7:1. On a title bar `#000000`, `#FFFFFF` has 7.37:1, and `#333333` has 1.27:1, which is not a failure either.
+
+The Command Center of the other themes can fail: it needs 4.5:1 in dark and light themes, and 7:1 in `hc-black`, where white text reaches it on a gray title bar up to `#181818`. The text is not always enough: at 60% on `#007ACC`, neither white (2.58:1) nor black (2.98:1) reaches 4.5:1, so the title bar has to change too.
 
 A configuration that changes `enhancedText` changes the minimum of these two results, which stay information.
 

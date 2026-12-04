@@ -44,7 +44,7 @@ const observedChecks = ({ theme, audit }: ObservedTheme): Observed[] => (theme.c
   return details ? [{ check, details }] : [];
 });
 const measuredAs = (observed: readonly Observed[], measure: 'contrast' | 'difference') => observed.filter((entry): entry is Measured => entry.details.measure === measure);
-/** A ratio for information is apart, ignored or not: VS Code draws this text too transparent to reach its minimum. */
+/** A ratio for information is apart, ignored or not: VS Code dims this text (`MINIMUMS.textDimmed`). */
 const isForInformation = ({ check }: Observed) => check.status === 'fail' && check.value !== null && check.information === true;
 const isBelow = (entry: Observed) => entry.check.status === 'fail' && entry.check.value !== null && entry.check.ignored === undefined && !isForInformation(entry);
 const isIgnored = ({ check }: Observed, strict: boolean) => check.ignored !== undefined && wouldFail(check, strict);

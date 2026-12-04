@@ -43,7 +43,7 @@ export interface CheckCounts {
    * texts that VS Code dims.
    */
   information: number;
-  /** Among them, the contrasts: texts that VS Code dims so much that no theme can reach their minimum. */
+  /** Among them, the contrasts: texts that VS Code dims, below their minimum. */
   dimmed: number;
   /**
    * Outside strict mode: colors not resolved within the scope of the audit (`summary.missing`): neither the theme,

@@ -380,12 +380,14 @@ describe('what the Modern UI shows with other colors than the classic layout, in
 
   test('the Command Center in high contrast: a failure when the theme is dark, an information when it is light', () => {
     const label = 'Command center: text';
-    // The last two were read on the screen
+    // #DF9999 and #665C00 were read on the screen
     for (const [uiTheme, title, text, shown, ratio, status, information] of [
       ['hc-black', '#000000', '#FFFFFF', '#999999', 7.37, 'pass', undefined], ['hc-black', '#0A0C10', '#F0F3F6', '#94979A', 6.67, 'fail', undefined],
       ['hc-black', '#181818', '#FFFFFF', '#A3A3A3', 7.04, 'pass', undefined], ['hc-black', '#191919', '#FFFFFF', '#A3A3A3', 6.97, 'fail', undefined],
       ['hc-light', '#FFFFFF', '#000000', '#666666', 5.74, 'fail', true],
       ['hc-black', '#B00000', '#FFFFFF', '#DF9999', 3.22, 'fail', undefined], ['hc-light', '#FFE600', '#000000', '#665C00', 5.35, 'fail', true],
+      // The type of the theme decides, not its colors: an information on a dark title bar too
+      ['hc-light', '#000000', '#FFFFFF', '#999999', 7.37, 'pass', true], ['hc-light', '#000000', '#333333', '#1F1F1F', 1.27, 'fail', true],
     ] as const) {
       const measured = check(modes({ 'editor.background': title, 'editor.foreground': text, 'titleBar.activeBackground': title, 'commandCenter.foreground': text }, uiTheme).general, label);
       assert.deepEqual([measured.colors, measured.value?.toFixed(2), measured.minimum, measured.status, measured.information], [[shown, title], ratio.toFixed(2), 7, status, information]);
