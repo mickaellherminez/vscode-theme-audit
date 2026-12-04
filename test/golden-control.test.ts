@@ -532,6 +532,83 @@ describe('a text that VS Code draws partly transparent', () => {
   });
 });
 
+describe('a contrast given for information', () => {
+  // No dark text at 60% reaches 7:1, so this one is for information in a light theme, and a failure in a dark one. This
+  // theme of 365 Day & Night passes every other check. The contrast is computed apart
+  const CENTER = 'Command center: text';
+  const THEME = '365 01-January High Contrast Light';
+  const json = output('information-json');
+  const measured: Measure = { label: CENTER, color: 'commandCenter.foreground', on: ['titleBar.activeBackground', 'editor.background'], opacity: 60, minimum: 7, information: true };
+  const forInformation: Rule = { ...rule(CENTER, measured), types: ['hc-light'] };
+  const failure: Rule = { ...rule(CENTER, { ...measured, information: false }), types: ['hc-black'] };
+  const shown: Check = { label: CENTER, value: 4.647197181804727, minimum: 7, status: 'fail', colors: ['#5E6873', '#DDEAF9'], information: true };
+  const right = edit(json, (report) => {
+    const theme = themeOf(report, THEME);
+    theme.checks[indexOf(theme, CENTER)] = shown;
+    (theme.summary ?? assert.fail()).information++;
+  });
+
+  test('it changes the count of informations, not the failures or the exit code', () => {
+    const expected = expect(json, [forInformation, failure]);
+    assert.ok(accepts(expected, json, right, false));
+    assert.deepEqual(reportDifferences(expected, right), []);
+    assert.deepEqual(themeOf(expected.report, THEME).summary, { checks: 297, failed: 0, missing: 0, information: 1, pairs: 148, confused: 0, ignored: 0 });
+    assert.deepEqual([expected.exitCode, expected.report.summary], [0, { themes: 1, themesWithFailures: 0, failures: 0, unreadable: 0 }]);
+    // No failure is listed, and only the line of the counts changes
+    for (const format of ['text', 'markdown'] as const) {
+      const written = output(`information-${format}`);
+      assert.equal(expectedOutput(expected, format, written, { changes: [] }), written.replace('297 pass, 0 fail', '296 pass, 0 fail, 1 style of WCAG 1.4.1 missing (information)'));
+    }
+  });
+
+  test('the theme type decides, when the rules say so', () => {
+    const results = (name: string, rules: readonly Rule[]) => (JSON.parse(expectedOutput(expect(output(name), rules), 'json', output(name))) as Report).themes
+      .filter(({ uiTheme }) => uiTheme.startsWith('hc')).map((theme) => {
+        const check = checkOf(theme as ThemeReport & { checks: Check[] }, CENTER);
+        return [theme.uiTheme, check.status, check.information];
+      });
+    assert.deepEqual(results('modern-ui-json', [forInformation, failure]), [['hc-black', 'fail', undefined], ['hc-light', 'fail', true]]);
+    // White on black reaches 7:1 at 60%
+    assert.deepEqual(results('oracle-json', [forInformation, failure]), [['hc-black', 'pass', undefined], ['hc-light', 'fail', true]]);
+  });
+
+  const errors: [string, (theme: ThemeReport & { checks: Check[] }, report: Report) => void, RegExp][] = [
+    ['a failure', (theme, report) => {
+      delete checkOf(theme, CENTER).information;
+      Object.assign(theme.summary ?? assert.fail(), { information: 0, failed: 1 });
+      Object.assign(report.summary, { themesWithFailures: 1, failures: 1 });
+    }, /the check "Command center: text" is not what its rule gives/],
+    ['counted as a failure too', (theme, report) => {
+      (theme.summary ?? assert.fail()).failed = 1;
+      Object.assign(report.summary, { themesWithFailures: 1, failures: 1 });
+    }, /"summary" changes without a rule/],
+    ['not counted', (theme) => { (theme.summary ?? assert.fail()).information = 0; }, /"summary" changes without a rule/],
+    ['a result that passes', (theme) => {
+      checkOf(theme, CENTER).status = 'pass';
+      (theme.summary ?? assert.fail()).information = 0;
+    }, /the check "Command center: text" is not what its rule gives/],
+    ['a lower minimum', (theme) => {
+      Object.assign(checkOf(theme, CENTER), { minimum: 4.5, status: 'pass' });
+      (theme.summary ?? assert.fail()).information = 0;
+    }, /the check "Command center: text" is not what its rule gives/],
+    ['another result for information', (theme) => { checkOf(theme, 'Cursor').information = true; }, /the check "Cursor" changes without a rule/],
+  ];
+  for (const [error, change, message] of errors) {
+    test(`refused: ${error}`, () => {
+      const expected = expect(json, [forInformation, failure]);
+      const wrong = edit(right, (report) => { change(themeOf(report, THEME), report); });
+      for (const exact of [true, false]) assert.ok(!accepts(expected, json, wrong, exact));
+      assert.match(reportDifferences(expected, wrong).join('\n'), message);
+    });
+  }
+
+  test('refused: an information that no rule declares, or where the rule declares a failure', () => {
+    const asFailure: Rule = { ...failure, types: ['hc-light'] };
+    for (const rules of [[], [asFailure]]) assert.ok(!accepts(expect(json, rules), json, right, false));
+    assert.equal(expect(json, [asFailure]).exitCode, 1);
+  });
+});
+
 describe('a text of the reports changes on purpose, and is declared by itself', () => {
   // A contrast for information, which the reference never gives: its functions count it with the styles of WCAG 1.4.1
   const isAbout = (check: Check) => check.information === true && typeof check.minimum === 'number' && check.status === 'fail';

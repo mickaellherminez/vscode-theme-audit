@@ -86,6 +86,10 @@ export const SCENARIOS: readonly Scenario[] = [
   scenario('365-markdown', [DAY_NIGHT, '--format=markdown'], 'markdown', 0),
   scenario('365-markdown-strict', [DAY_NIGHT, '--strict', '--format=markdown'], 'markdown', 0),
   scenario('variety-json-strict', [`${FIXTURES}/variety`, '--strict', '--format=json'], 'json', 0),
+  // One of its high contrast themes: the only results below their minimum are given for information, so it passes
+  scenario('information-text', [`${DAY_NIGHT}/themes/365-01-hc-light-theme.json`], 'text', 0),
+  scenario('information-json', [`${DAY_NIGHT}/themes/365-01-hc-light-theme.json`, '--json'], 'json', 0),
+  scenario('information-markdown', [`${DAY_NIGHT}/themes/365-01-hc-light-theme.json`, '--format=markdown'], 'markdown', 0),
   // Theme files of two extensions in one command
   scenario('several-inputs-text', [`${ORACLE}/themes/hc-dark.json`, `${DAY_NIGHT}/themes/365-01-hc-dark-theme.json`], 'text', 1),
   scenario('several-inputs-json', [`${ORACLE}/themes/hc-dark.json`, `${DAY_NIGHT}/themes/365-01-hc-dark-theme.json`, '--json'], 'json', 1),

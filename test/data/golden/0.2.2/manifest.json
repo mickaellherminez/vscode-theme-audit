@@ -225,6 +225,56 @@
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     },
+    "information-text": {
+      "args": [
+        "test/data/365/themes/365-01-hc-light-theme.json"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "stdout": {
+        "bytes": 414,
+        "sha256": "2b8cc5c3375b8df644f3d2ee47a802ef865311a39bf7533d6d6d2a5408b5de48",
+        "file": "information-text.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "information-json": {
+      "args": [
+        "test/data/365/themes/365-01-hc-light-theme.json",
+        "--json"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "stdout": {
+        "bytes": 132391,
+        "sha256": "60408c6291fe60166f97952208aef1a0d52cd16f1310f99ba0d56b1240e3dbe6",
+        "file": "information-json.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "information-markdown": {
+      "args": [
+        "test/data/365/themes/365-01-hc-light-theme.json",
+        "--format=markdown"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "stdout": {
+        "bytes": 874,
+        "sha256": "3f1127885bb986f97603bba723d743a90d6f183b7c49c5434dbdf160d5ad55cf",
+        "file": "information-markdown.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "several-inputs-text": {
       "args": [
         "test/data/oracle-extension/themes/hc-dark.json",
