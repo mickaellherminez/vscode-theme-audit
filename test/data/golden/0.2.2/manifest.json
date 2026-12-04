@@ -403,6 +403,65 @@
         "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     },
+    "renamed-text": {
+      "args": [
+        "--config",
+        "test/data/golden/fixtures/renamed.json",
+        "test/data/golden/fixtures/modern-ui/themes/dark.json",
+        "test/data/golden/fixtures/modern-ui/themes/hc-dark.json"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 12900,
+        "sha256": "b5b034af1d0927f2128dd80087d0cd447ca81b4e539872521fde4e8a306eb8dc",
+        "file": "renamed-text.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "renamed-text-strict": {
+      "args": [
+        "--config",
+        "test/data/golden/fixtures/renamed.json",
+        "test/data/golden/fixtures/modern-ui/themes/dark.json",
+        "test/data/golden/fixtures/modern-ui/themes/hc-dark.json",
+        "--strict"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 24379,
+        "sha256": "95eacd37fc05df7de1723a7797b12169eb189d048abd8017e748c32eb938da69",
+        "file": "renamed-text-strict.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "renamed-json": {
+      "args": [
+        "--config",
+        "test/data/golden/fixtures/renamed.json",
+        "test/data/golden/fixtures/modern-ui/themes/dark.json",
+        "test/data/golden/fixtures/modern-ui/themes/hc-dark.json",
+        "--json"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "stdout": {
+        "bytes": 243487,
+        "sha256": "9a56336355d78b6bd3823e2cc813f0d110d34b0c6306c48b9b023692a1afc631",
+        "file": "renamed-json.stdout"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "precision-text": {
       "args": [
         "--config=test/data/golden/fixtures/precision.json",

@@ -100,6 +100,11 @@ export const SCENARIOS: readonly Scenario[] = [
   scenario('exceptions-text-strict', ['--config', `${FIXTURES}/exceptions.json`, ORACLE, '--strict'], 'text', 1),
   scenario('exceptions-json', ['--config', `${FIXTURES}/exceptions.json`, ORACLE, '--json'], 'json', 1),
   scenario('exceptions-markdown', ['--config', `${FIXTURES}/exceptions.json`, ORACLE, '--format=markdown'], 'markdown', 1),
+  // --config with the labels of 0.2.2 for the checks that general mode now measures with other colors: their exceptions
+  // no longer apply there, with a warning that gives the new label, and still apply in strict mode
+  scenario('renamed-text', ['--config', `${FIXTURES}/renamed.json`, `${FIXTURES}/modern-ui/themes/dark.json`, `${FIXTURES}/modern-ui/themes/hc-dark.json`], 'text', 1),
+  scenario('renamed-text-strict', ['--config', `${FIXTURES}/renamed.json`, `${FIXTURES}/modern-ui/themes/dark.json`, `${FIXTURES}/modern-ui/themes/hc-dark.json`, '--strict'], 'text', 1),
+  scenario('renamed-json', ['--config', `${FIXTURES}/renamed.json`, `${FIXTURES}/modern-ui/themes/dark.json`, `${FIXTURES}/modern-ui/themes/hc-dark.json`, '--json'], 'json', 1),
   // --config with thresholds: a lowered one gives a warning, and a measure that rounds to its minimum gets the
   // decimals that keep it on its side: 4.318 < 4.32 for a contrast, 7.367 for a ΔE2000 under 7.37
   scenario('precision-text', [`--config=${FIXTURES}/precision.json`, ORACLE], 'text', 1),

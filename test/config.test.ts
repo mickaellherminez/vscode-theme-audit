@@ -160,7 +160,9 @@ describe('exceptions', () => {
       const ignored = report.themes.flatMap((theme) => theme.checks ?? []).filter((check) => check.ignored !== undefined);
       assert.ok(ignored.length > 0);
       assert.deepEqual([...new Set(ignored.map((check) => `${check.label}: ${String(check.ignored)}`))], [`${used}: ${reason}`]);
-      assert.deepEqual(report.warnings.map((w) => w.replace(/^.*?: /, '')), [`the check "${other}" matches nothing: fix its name or remove it`]);
+      // In general mode, the warning gives the new label. Strict mode keeps the one of 0.2.2
+      const words = strict ? 'fix its name or remove it' : `"${used}" replaces it in general mode, with other colors: fix its name or remove it`;
+      assert.deepEqual(report.warnings.map((w) => w.replace(/^.*?: /, '')), [`the check "${other}" matches nothing: ${words}`]);
     }
   });
 

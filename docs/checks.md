@@ -228,7 +228,7 @@ The tables above describe general mode, the default, which follows what VS Code 
 | `Semantic: …` | When the theme enables the semantic colors | Always |
 | `Style (WCAG 1.4.1): …` | Information | A failure |
 
-**Labels.** A check has the same label in both modes, except the five Git colors on a selection, whose label gives the background measured: `gitDecoration.modifiedResourceForeground / list.inactiveSelectionBackground` in general mode, `gitDecoration.modifiedResourceForeground / list.activeSelectionBackground` in strict mode. A configuration that ignores one of them in both modes needs an entry for each label. Each mode then warns that the label of the other one matches nothing.
+**Labels.** A check has the same label in both modes, except the five Git colors on a selection, whose label gives the background measured: `gitDecoration.modifiedResourceForeground / list.inactiveSelectionBackground` in general mode, `gitDecoration.modifiedResourceForeground / list.activeSelectionBackground` in strict mode. A configuration that ignores one of them in both modes needs an entry for each label. Each mode then warns that the label of the other one matches nothing. In general mode, the warning gives the label that replaces it.
 
 ## Strict mode only
 

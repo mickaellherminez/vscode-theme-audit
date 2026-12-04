@@ -216,7 +216,7 @@ The JSON format is described by [`schema/report-v1.schema.json`](schema/report-v
 
 ## Golden tests
 
-`test/golden.test.ts` protects the public behaviors of version 0.2.2, as npm publishes it. For each of the 53 scenarios of [`test/golden.ts`](test/golden.ts), it runs the command from its sources (`node src/cli.ts`) and checks that it gives the exit code of 0.2.2 and writes the same bytes on stdout and stderr, except for the [changes made on purpose](#changes-made-on-purpose). `npm test` runs it, without the network. The scenarios cover:
+`test/golden.test.ts` protects the public behaviors of version 0.2.2, as npm publishes it. For each of the 56 scenarios of [`test/golden.ts`](test/golden.ts), it runs the command from its sources (`node src/cli.ts`) and checks that it gives the exit code of 0.2.2 and writes the same bytes on stdout and stderr, except for the [changes made on purpose](#changes-made-on-purpose). `npm test` runs it, without the network. The scenarios cover:
 
 - the text, JSON and Markdown reports, in general and strict mode, with exit codes 0, 1 and 2;
 - the maintainer review in strict mode: four themes that fail, four others that set the colors of the debug console, the 48 themes of 365 Day & Night, and the variety between two themes. In general mode, the review has no scenario: `test/maintainer.test.ts` and `test/observations.test.ts` compare it with the results and with the example of the documentation;
@@ -224,7 +224,7 @@ The JSON format is described by [`schema/report-v1.schema.json`](schema/report-v
 - four themes written for these tests (`test/data/golden/fixtures/surfaces/`), one per type, where each part of the window has a background of its own, opaque or transparent. In general mode, each rule changes one of their results, also those that change nothing in the other scenarios or in the corpus;
 - four others (`test/data/golden/fixtures/modern-ui/`), one per type, where the Modern UI of VS Code shows other colors than its classic layout. For two texts that VS Code draws partly transparent, the high contrast themes have colors that were read on the screen;
 - a high contrast theme of 365 Day & Night by itself, whose only results below their minimum are given for information: exit code 0;
-- a configuration given with `--config` or found in the extension folder: exceptions with their reasons, in one theme or one vision, the warnings of those that pass or match nothing, and thresholds, one of them lowered;
+- a configuration given with `--config` or found in the extension folder: exceptions with their reasons, in one theme or one vision, the warnings of those that pass or match nothing, also when they have the label that a check had in 0.2.2, and thresholds, one of them lowered;
 - the measures written with more decimals when rounding would put them on the other side of their minimum (`4.318 < 4.32`, `7.367`), and a Markdown report truncated at 60,000 bytes;
 - a theme that cannot be read, reported with exit code 2;
 - the errors that stop the command, with their message on stderr: a missing input or configuration, a configuration that is not valid, an extension without themes, no input, unknown or contradictory options;

@@ -5185,6 +5185,10 @@ function checks(theme, uiTheme, colors, registry, syntax) {
   rows.push(...styleChecks(theme, syntax, strict));
   return rows;
 }
+var GIT_STATES = ["modified", "added", "deleted", "untracked", "conflicting"];
+var RENAMED_CHECKS = new Map([
+  ...GIT_STATES.map((state) => `gitDecoration.${state}ResourceForeground / list.`).map((start) => [`${start}activeSelectionBackground`, [`${start}inactiveSelectionBackground`]])
+]);
 function opaque(color, on) {
   const result = color.color?.length === 7 ? color : compose(color, on);
   if (result.color === void 0) throw new Error("a color to measure is missing");
@@ -5858,7 +5862,8 @@ function auditEntries(entries, options2, cwd) {
   }
   for (const { config, show, use } of configs.values()) {
     for (const exception of config.ignore) {
-      if (!use.used.has(exception)) warnings.push(`${show(config.file)}: ${exceptionName(exception)} matches nothing: fix its name or remove it`);
+      const renamed = strict || !("check" in exception) ? void 0 : RENAMED_CHECKS.get(exception.check);
+      if (!use.used.has(exception)) warnings.push(`${show(config.file)}: ${exceptionName(exception)} matches nothing: ${renamed ? `${renamed.map((label) => `"${label}"`).join(" or ")} replaces it in general mode, with other colors: ` : ""}fix its name or remove it`);
       else if (!use.needed.has(exception)) warnings.push(`${show(config.file)}: ${exceptionName(exception)} passes: the exception can be removed`);
     }
   }

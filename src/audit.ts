@@ -710,6 +710,16 @@ function checks(theme: Theme, uiTheme: UiTheme, colors: Colors, registry: ColorR
   return rows;
 }
 
+const GIT_STATES = ['modified', 'added', 'deleted', 'untracked', 'conflicting'];
+
+/**
+ * The checks that general mode measures with other keys than strict mode and 0.2.2, under their label there, with the
+ * label that they have in general mode. Their colors are not the same: an exception for one does not apply to the other.
+ */
+export const RENAMED_CHECKS: ReadonlyMap<string, readonly string[]> = new Map([
+  ...GIT_STATES.map((state) => `gitDecoration.${state}ResourceForeground / list.`).map((start): [string, string[]] => [`${start}activeSelectionBackground`, [`${start}inactiveSelectionBackground`]]),
+]);
+
 /** A color as chk() and the terminal measure it: unchanged in '#RRGGBB', otherwise composed on what is under it. */
 function opaque(color: TracedColor, on: TracedColor): TracedColor & { color: string } {
   const result = color.color?.length === 7 ? color : compose(color, on);
