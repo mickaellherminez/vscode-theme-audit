@@ -222,6 +222,88 @@ test('the configuration applies to the result of a rule: its thresholds, and its
   isClose(result('precision-extension-json', numbers('Test: other', 4.3)).check, { label: 'Test: other', value: measured.value, minimum: 4.3, status: 'pass', colors: measured.colors });
 });
 
+describe('the warnings about the exceptions follow the results that the rules give', () => {
+  // exceptions.json names "Cursor", which passes everywhere, and "Line numbers" twice: in Oracle Dark, where it is the only
+  // result below its minimum, and in a theme that the extension does not have
+  const json = output('exceptions-json');
+  const FILE = 'test/data/golden/fixtures/exceptions.json: ';
+  const [CURSOR_PASSES, UNKNOWN, SEPIA, PAIR] = [
+    'the check "Cursor" passes: the exception can be removed', 'the check "No such check" matches nothing: fix its name or remove it',
+    'the check "Line numbers" of the theme "Oracle Sepia" matches nothing: fix its name or remove it', 'the pair error / info passes: the exception can be removed',
+  ];
+  const NUMBERS_PASS = 'the check "Line numbers" of the theme "Oracle Dark" passes: the exception can be removed';
+  const gives = (label: string, theme: string) => `the check "Line numbers" of the theme "${theme}" matches nothing: ${label} replaces it in general mode, with other colors: fix its name or remove it`;
+  const numbers = (label: string, minimum: number) => rule('Line numbers', { label, color: 'editorLineNumber.foreground', on: ['editor.background'], minimum, information: false });
+  const cursor = (minimum: number, information = false) => rule('Cursor', { label: 'Cursor', color: 'editorCursor.foreground', on: ['editor.background'], minimum, information });
+  /** The warnings written by hand, in the order of the configuration, after the one that the reference has before them. */
+  const cases: [string, readonly Rule[], readonly string[]][] = [
+    ['a rule about a check that no exception names', [LINK], [CURSOR_PASSES, UNKNOWN, SEPIA, PAIR]],
+    ['an exception that keeps a failure out, where it passed', [cursor(22)], [UNKNOWN, SEPIA, PAIR]],
+    ['the same for a result for information, as the reference does for a style', [cursor(22, true)], [UNKNOWN, SEPIA, PAIR]],
+    ['an exception that passes, where it kept a failure out', [numbers('Line numbers', 3)], [NUMBERS_PASS, CURSOR_PASSES, UNKNOWN, SEPIA, PAIR]],
+    ['both', [cursor(22), numbers('Line numbers', 3)], [NUMBERS_PASS, UNKNOWN, SEPIA, PAIR]],
+    ['a check that is removed', [rule('Line numbers', null)], ['the check "Line numbers" of the theme "Oracle Dark" matches nothing: fix its name or remove it', CURSOR_PASSES, UNKNOWN, SEPIA, PAIR]],
+    ['a check with a new label', [numbers('Test: new', 4.5)], [gives('"Test: new"', 'Oracle Dark'), CURSOR_PASSES, UNKNOWN, gives('"Test: new"', 'Oracle Sepia'), PAIR]],
+    ['a check with a new label by theme type', [numbers('Test: new', 4.5), { ...numbers('Test: other', 7), types: ['hc-black', 'hc-light'] }],
+      [gives('"Test: new" or "Test: other"', 'Oracle Dark'), CURSOR_PASSES, UNKNOWN, gives('"Test: new" or "Test: other"', 'Oracle Sepia'), PAIR]],
+    ['a check with a new label in another theme type only', [{ ...numbers('Test: new', 4.5), types: ['vs'] }], [CURSOR_PASSES, UNKNOWN, gives('"Test: new"', 'Oracle Sepia'), PAIR]],
+    ['a new label that another exception names', [rule('badge.foreground / badge.background', { ...(numbers('No such check', 22).after ?? assert.fail()) })], [CURSOR_PASSES, SEPIA, PAIR]],
+  ];
+  for (const [name, rules, warnings] of cases) {
+    test(name, () => {
+      const expected = expect(json, rules);
+      const list = warnings.map((warning) => FILE + warning);
+      assert.deepEqual(expected.report.warnings, list);
+      // The report of the reference, with the results of these rules and these warnings, and nothing else
+      const actual = `${JSON.stringify({ ...expected.report, warnings: list }, null, 2)}\n`;
+      assert.ok(accepts(expected, json, actual, true));
+      assert.deepEqual(reportDifferences(expected, actual), []);
+      // Each warning is needed, once, at its place, with its words; and nothing else is accepted
+      const wrong: [string, string[]][] = [
+        ...list.map((warning, i): [string, string[]] => [`without ${warning}`, list.toSpliced(i, 1)]),
+        ...list.map((warning, i): [string, string[]] => [`twice ${warning}`, list.toSpliced(i, 0, warning)]),
+        ...list.map((warning, i): [string, string[]] => [`another word in ${warning}`, list.with(i, warning.replace(/remove(d|)/, 'delete$1'))]),
+        ['another order', [...list].reverse()], ['one more', [...list, `${FILE}the check "Cursor" passes`]],
+      ];
+      const reference = expected.reference.warnings;
+      if (reference.join('\n') !== list.join('\n')) wrong.push(['the warnings of the reference', reference]);
+      for (const [error, others] of wrong) {
+        const report = `${JSON.stringify({ ...expected.report, warnings: others }, null, 2)}\n`;
+        for (const exact of [true, false]) assert.ok(!accepts(expected, json, report, exact), error);
+        assert.deepEqual(reportDifferences(expected, report), ['"warnings" changes without a rule'], error);
+      }
+      // The text and Markdown reports say the same
+      assert.deepEqual(expectedOutput(expected, 'text', output('exceptions-text')).split('\n').filter((line) => line.startsWith('warning: ')), list.map((warning) => `warning: ${warning}`));
+      assert.equal(expectedOutput(expected, 'markdown', output('exceptions-markdown')), markdownReport(expected.report));
+    });
+  }
+
+  test('refused: an exception for the former label that applies to the new check, and a new label that is not the one of the rule', () => {
+    const renamed = numbers('Test: new', 4.5);
+    const expected = expect(json, [renamed]);
+    const actual = expectedOutput(expected, 'json', json);
+    const applied = edit(actual, (report) => { checkOf(themeOf(report, 'Oracle Dark'), 'Test: new').ignored = 'A failing check, ignored in one theme.'; });
+    assert.ok(!accepts(expected, json, applied, false));
+    assert.match(reportDifferences(expected, applied).join('\n'), /^Oracle Dark: the check "Test: new" is not what its rule gives/m);
+    const other = actual.replaceAll('matches nothing: \\"Test: new\\"', 'matches nothing: \\"Test: news\\"');
+    assert.notEqual(other, actual);
+    assert.ok(!accepts(expected, json, other, false));
+  });
+
+  test('refused: a reference whose warnings are not those that its own results give', () => {
+    const without = edit(json, (report) => { report.warnings.splice(1, 1); });
+    assert.throws(() => expect(without, [cursor(22)]), /does not write the warnings about the exceptions as/);
+    const more = edit(json, (report) => { report.warnings.push(`${FILE}one more`); });
+    assert.throws(() => expect(more, [cursor(22)]), /does not write the warnings about the exceptions as/);
+  });
+
+  test('the other warnings stay, before these ones', () => {
+    const others = ['an extension says something', `${FILE}the configuration lowers the minimum for something`];
+    const { report } = expect(edit(json, ({ warnings }) => { warnings.unshift(...others); }), [cursor(22)]);
+    assert.deepEqual(report.warnings, [...others, ...[UNKNOWN, SEPIA, PAIR].map((warning) => FILE + warning)]);
+  });
+});
+
 describe('a text that the terminal corrects', () => {
   // VS Code 1.147.0 shows #B798F7 for the selected text #6524E9 on #65116E, with both renderers of its terminal: read on
   // the screen. #D7C5FC is what the same steps of 10% give for 7:1, computed apart, like each contrast.

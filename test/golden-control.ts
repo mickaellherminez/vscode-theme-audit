@@ -7,10 +7,11 @@
 // What a rule declares is measured here from its keys, never read in the report of the sources: the two colors as they
 // show, with the correction of the terminal when the rule declares it, their contrast and the status, then the
 // thresholds and the exceptions of the configuration. The summaries and the exit code are counted again from the
-// results. The text and Markdown reports are written from the same data as the JSON report. The control first checks
-// that the sources still write those of the reference from its JSON report, byte for byte: no rule can change their
-// wording. Then it writes the expected ones from the expected report, with the functions of the sources in the golden
-// tests, which run without npm, and with those of the reference in --compare.
+// results, and so are the warnings about the exceptions that name nothing, or only results that pass. The text and
+// Markdown reports are written from the same data as the JSON report. The control first checks that the sources still
+// write those of the reference from its JSON report, byte for byte: no rule can change their wording. Then it writes the
+// expected ones from the expected report, with the functions of the sources in the golden tests, which run without npm,
+// and with those of the reference in --compare.
 //
 // The control uses the functions of the package that read a theme, find the color of a key, compose and compare two
 // colors, correct a text as the terminal does, and apply a configuration, which have their own tests. It proves that the
@@ -25,13 +26,14 @@ import type { Check, Distinction } from '../src/audit.ts';
 import { contrast, over, parse } from '../src/color.ts';
 import { WorkbenchColors, extensionColors } from '../src/colors.ts';
 import { applyConfig, loadConfig } from '../src/config.ts';
-import type { Config } from '../src/config.ts';
+import type { Config, Exception } from '../src/config.ts';
 import { markdownReport } from '../src/markdown.ts';
 import { textReport } from '../src/report.ts';
 import type { Report, ThemeReport, ThemeSummary } from '../src/report.ts';
 import { loadTheme } from '../src/theme.ts';
 import type { UiTheme } from '../src/theme.ts';
 import { VSCODE_COLORS } from '../src/vscode-colors.ts';
+import { renamedCheck } from './golden-rules.ts';
 import type { Key, Measure, Rule } from './golden-rules.ts';
 import { REFERENCE, compareJson, firstDifference } from './golden.ts';
 import type { ReportFormat } from './golden.ts';
@@ -80,11 +82,24 @@ function measure({ label, color, on, terminalContrast, minimum, information }: M
   return { label, value, minimum: needed, status: value >= needed ? 'pass' : 'fail', colors: [shown, under], ...more };
 }
 
+/** The configuration of a theme, if any, read once by the name that the report gives. */
+type ConfigOf = (theme: ThemeReport) => Config | undefined;
+
+function configReader(pathOf: PathOf): ConfigOf {
+  const configs = new Map<string, Config>();
+  return ({ config: name }) => {
+    if (name === undefined) return undefined;
+    const config = configs.get(name) ?? loadConfig(pathOf(name));
+    configs.set(name, config);
+    return config;
+  };
+}
+
 /** Measures the rules of a theme, with its configuration; its files are read at the first rule. */
-function measurer(theme: ThemeReport, pathOf: PathOf): (after: Measure) => Check {
+function measurer(theme: ThemeReport, pathOf: PathOf, configOf: ConfigOf): (after: Measure) => Check {
   let read: { colors: WorkbenchColors; config: Config | undefined } | undefined;
   return (after) => {
-    read ??= { colors: themeColors(pathOf(theme.file), theme.uiTheme), config: theme.config === undefined ? undefined : loadConfig(pathOf(theme.config)) };
+    read ??= { colors: themeColors(pathOf(theme.file), theme.uiTheme), config: configOf(theme) };
     const check = measure(after, read.colors, theme.uiTheme);
     if (read.config === undefined) return check;
     const audit = { checks: [check], distinctions: [], achromatopsia: [] };
@@ -124,6 +139,44 @@ function summarizeReport(themes: readonly ThemeReport[]): Report['summary'] {
   };
 }
 
+/** How a warning names an exception. */
+function nameOf(exception: Exception): string {
+  const name = 'check' in exception ? `the check "${exception.check}"` : `the pair ${exception.pair.join(' / ')}${exception.view === undefined ? '' : ` (${exception.view})`}`;
+  return exception.theme === undefined ? name : `${name} of the theme "${exception.theme}"`;
+}
+
+/**
+ * The warnings about the exceptions that do nothing, which end those of a report: an exception that names no result,
+ * then one that names no result below its minimum. For each result, the first exception that names it counts. With the
+ * rules, an exception that names nothing can have the label that a check had: its warning then gives the new one.
+ */
+function exceptionWarnings(themes: readonly ThemeReport[], configOf: ConfigOf, rules: readonly Rule[]): string[] {
+  const configs = new Map<string, { config: Config; used: Set<Exception>; needed: Set<Exception> }>();
+  for (const theme of themes) {
+    const config = configOf(theme);
+    if (theme.config === undefined || config === undefined) continue;
+    const use = configs.get(theme.config) ?? { config, used: new Set(), needed: new Set() };
+    configs.set(theme.config, use);
+    const exceptions = config.ignore.filter((exception) => exception.theme === undefined || exception.theme === theme.label);
+    const count = (exception: Exception | undefined, { status }: Check | Distinction) => {
+      if (exception === undefined) return;
+      use.used.add(exception);
+      if (status === 'fail') use.needed.add(exception);
+    };
+    for (const check of theme.checks ?? []) count(exceptions.find((e) => 'check' in e && e.check === check.label), check);
+    for (const result of theme.distinctions ?? []) {
+      const pair = [...result.pair].sort().join('\n');
+      count(exceptions.find((e) => 'pair' in e && [...e.pair].sort().join('\n') === pair && (e.view ?? result.view) === result.view), result);
+    }
+  }
+  return [...configs].flatMap(([file, { config, used, needed }]) => config.ignore.filter((exception) => !needed.has(exception)).map((exception) => {
+    const name = `${file}: ${nameOf(exception)}`;
+    if (used.has(exception)) return `${name} passes: the exception can be removed`;
+    const labels = 'check' in exception ? rules.flatMap(({ before, after }) => (before === exception.check && after !== null && after.label !== before ? [after.label] : [])) : [];
+    return labels.length === 0 ? `${name} matches nothing: fix its name or remove it` : `${name} ${renamedCheck([...new Set(labels)])}`;
+  }));
+}
+
 /** The same values, but for the last digits of the measures, which depend on where they are computed. */
 const same = (a: unknown, b: unknown): boolean => compareJson(JSON.stringify(a), JSON.stringify(b)).same;
 
@@ -133,11 +186,12 @@ export function expectedReport(json: string, rules: readonly Rule[], pathOf: Pat
   if (reference.strict) throw new Error('the rules are about general mode: the reports of strict mode do not change');
   const ruled = new Map<Check, Rule>();
   const changed = new Map<Rule, number>();
+  const configOf = configReader(pathOf);
   const themes = reference.themes.map((theme): ThemeReport => {
     const { checks, distinctions, summary } = theme;
     if (!checks || !distinctions || !summary) return theme;
     if (!same(summarize(checks, distinctions), summary)) throw new Error(`the control does not count the results of a theme as ${REFERENCE.version} does`);
-    const result = measurer(theme, pathOf);
+    const result = measurer(theme, pathOf, configOf);
     const now = checks.flatMap((check): Check[] => {
       const rule = ruleOf(rules, check.label, theme.uiTheme);
       if (!rule) return [check];
@@ -152,8 +206,16 @@ export function expectedReport(json: string, rules: readonly Rule[], pathOf: Pat
   });
   if (!same(summarizeReport(reference.themes), reference.summary)) throw new Error(`the control does not count the failures as ${REFERENCE.version} does`);
   const summary = summarizeReport(themes);
+  let { warnings } = reference;
+  if (changed.size > 0) {
+    // The same count first gives the warnings of the reference from its own results: they end its list
+    const before = exceptionWarnings(reference.themes, configOf, []);
+    const others = warnings.slice(0, warnings.length - before.length);
+    if (!same([...others, ...before], warnings)) throw new Error(`the control does not write the warnings about the exceptions as ${REFERENCE.version} does`);
+    warnings = [...others, ...exceptionWarnings(themes, configOf, rules)];
+  }
   return {
-    reference, report: { ...reference, themes, summary }, ruled, changed,
+    reference, report: { ...reference, warnings, themes, summary }, ruled, changed,
     exitCode: summary.unreadable > 0 ? 2 : summary.failures > 0 ? 1 : 0,
   };
 }
