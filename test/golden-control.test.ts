@@ -242,7 +242,7 @@ describe('for the same results, the text and Markdown reports keep the wording o
   // Two changes of the sources that only show in general mode. The sources also write the expected report, so that once a
   // rule applies, the same change is on both sides: only the report of the reference, written again, shows it.
   const sources: Writers = {
-    text: (report) => (report.strict ? textReport(report) : textReport(report).replace('\n', ', general\n')),
+    text: (report) => textReport(report).split('\n').map((line, index) => (index === 0 && !report.strict ? `${line}, general` : line)).join('\n'),
     markdown: (report) => markdownReport(report).replace('\nMode: general.\n', '\nMode: general audit.\n'),
   };
   for (const [format, line] of [['text', 1], ['markdown', 8]] as const) {
