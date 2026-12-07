@@ -16,6 +16,20 @@ Accessibility audit for Visual Studio Code color themes, for theme authors and t
 
 These documents describe **0.3.0**. Its publication is a separate step: check [its npm version page](https://www.npmjs.com/package/vscode-theme-audit/v/0.3.0) before using the commands pinned to it. Until it is available, run the [sources](#from-the-sources), which report version 0.3.0. Version **0.2.2** and [its documents](https://github.com/mickaellherminez/vscode-theme-audit/tree/v0.2.2#readme) keep the previous checks. The action can run from a reviewed public commit independently of npm publication.
 
+## Project statistics
+
+<!-- readme-stats:start -->
+
+| Metric | Count |
+| --- | ---: |
+| [npm downloads since first publication](https://www.npmjs.com/package/vscode-theme-audit) | 1,595 |
+| npm downloads in the last 30 days | 1,595 |
+| Lines of code in `src/` | 5,864 |
+| Languages in `src/` | 1 (TypeScript) |
+
+npm figures include all published versions. Code counts exclude blank lines and comments.
+<!-- readme-stats:end -->
+
 ## Where it comes from
 
 The audit was first written for [365 Day & Night](https://github.com/mickaellherminez/365-daynight-vscode-theme-ext), a set of 48 VS Code themes, where it runs before each release and publishes [its report](https://github.com/mickaellherminez/365-daynight-vscode-theme-ext/blob/main/docs/AUDIT.md). That version only reads the themes of its own project. This package makes it read any VS Code color theme, the way VS Code does.
